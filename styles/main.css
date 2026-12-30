@@ -1,0 +1,237 @@
+/* ==========================================================================
+   Celestial Mechanics Lab — Astronomy Ocean Theme Overrides
+   Builds on shared Aurora Design System v2 + physics-lab-shell.css
+   ========================================================================== */
+
+:root {
+  --accent: #075985;
+  --accent-hover: #0c4a6e;
+  --accent-soft: rgba(7, 89, 133, 0.11);
+  --accent-border: rgba(7, 89, 133, 0.44);
+  --aurora-accent: #075985;
+  --aurora-accent-text: #0c4a6e;
+  --panel-bg: rgba(248, 250, 252, 0.97);
+  --panel-border: rgba(15, 23, 42, 0.12);
+  --cm-sb-solid: #f8fafc;
+  --text-main: #0f172a;
+  --text-muted: #475569;
+}
+
+html.dark,
+html[data-color-mode="dark"],
+html[data-theme="dark"] {
+  --cm-sb-solid: #0a1220;
+  --accent: #7dd3fc;
+  --accent-hover: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.20);
+  --accent-border: rgba(125, 211, 252, 0.50);
+  --panel-bg: rgba(8, 16, 32, 0.94);
+  --panel-border: rgba(148, 163, 184, 0.24);
+  --text-main: #f1f5f9;
+  --text-muted: #cbd5e1;
+}
+
+/* High-specificity Light-Mode Astronomy Ocean overrides */
+html[data-color-mode="light"]:not(.dark) {
+  --aurora-accent: #075985;
+  --aurora-accent-text: #0c4a6e;
+}
+html[data-color-mode="light"]:not(.dark) a.gg-tree-item.gg-nav-active,
+html:not(.dark) a.gg-tree-item.gg-nav-active {
+  color: #0c4a6e !important;
+  background: rgba(14, 165, 233, 0.16) !important;
+  border-color: rgba(7, 89, 133, 0.36) !important;
+}
+html[data-color-mode="light"]:not(.dark) .pl-chip-btn.is-active,
+html[data-color-mode="light"]:not(.dark) .pl-seg-btn.is-active,
+html[data-color-mode="light"]:not(.dark) .pl-dock-btn.is-primary,
+html[data-color-mode="light"]:not(.dark) .pl-mini-btn.is-accent {
+  background: #075985 !important;
+  color: #f8fafc !important;
+  border-color: #0c4a6e !important;
+}
+html[data-color-mode="light"]:not(.dark) .pl-sb-tab.is-active {
+  background: rgba(14, 165, 233, 0.16) !important;
+  color: #0c4a6e !important;
+  border-color: rgba(7, 89, 133, 0.42) !important;
+}
+
+/* Zero backdrop-filter over WebGL stage */
+.pl-mech-bar,
+.pl-mission-hud,
+.pl-toolbar-pill,
+.pl-dock {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(248, 250, 252, 0.97) !important;
+}
+:is(html.dark, html[data-color-mode="dark"], html[data-theme="dark"]) :is(.pl-mech-bar, .pl-mission-hud, .pl-toolbar-pill, .pl-dock) {
+  background: rgba(8, 16, 32, 0.97) !important;
+}
+
+/* Embed open-full button top-right clearance on 760px split windows */
+:is(html.gg-embed-mode, html.pl-embed-mode) .pl-stage-top {
+  padding-right: 112px !important;
+}
+
+.pl-mech-bar,
+.pl-mission-hud,
+.pl-mini-chart,
+.pl-dock,
+.pl-stage-top {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Mobile 100% opaque bottom sheet guard */
+@media (max-width: 1099px) and (min-height: 541px) {
+  .gg-aurora-sidebar .gg-aurora-surface,
+  .gg-aurora-sidebar .gg-sidebar-header {
+    background: var(--cm-sb-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (max-width: 1099px) {
+  .gg-aurora-sidebar .gg-sidebar-body {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  body.is-charts-mode #cmControlDock {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+body.is-charts-mode #cmControlDock {
+  display: flex !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+/* Compact quick-jump row inside cards */
+.cm-jump-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 8px;
+}
+
+.cm-jump-btn {
+  appearance: none;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-family: var(--gg-font-body);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-main);
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 34px;
+}
+html.dark .cm-jump-btn,
+html[data-color-mode="dark"] .cm-jump-btn {
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.52);
+  border-color: rgba(148, 163, 184, 0.18);
+  border-radius: 10px;
+}
+.cm-jump-btn:hover,
+.cm-jump-btn.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.cm-readout-pill {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  background: rgba(15, 23, 42, 0.045);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  color: var(--text-main);
+}
+html.dark .cm-readout-pill,
+html[data-color-mode="dark"] .cm-readout-pill {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(125, 211, 252, 0.22);
+  color: #e2e8f0;
+}
+
+/* Compact quick-bar typography */
+.pl-quick-item label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--gg-font-body);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.pl-quick-item label strong {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.pl-quick-item input[type="range"] {
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+}
+
+/* Guard Light-Mode brand title gradient */
+.gg-brand-link .brand-title {
+  -webkit-text-fill-color: transparent;
+}
+.gg-brand-link .gg-brand-svg {
+  -webkit-text-fill-color: currentColor;
+  color: var(--accent);
+}
+.pl-seg[hidden],
+.pl-charts-param-wrap[hidden],
+.pl-subview-group[hidden] {
+  display: none !important;
+}
+
+.pl-term-popover-body {
+  line-height: 1.68;
+}
+
+#cmFirstTimeTip {
+  top: 72px !important;
+  left: 16px !important;
+  right: auto !important;
+  transform: none !important;
+  max-width: min(320px, calc(100vw - 32px));
+}
+
+.pl-dock-status {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+
+@media (max-width: 600px) {
+  .pl-dock-status {
+    font-size: 0.72rem;
+    max-width: 145px;
+  }
+}
+
+@media (max-width: 1023px) {
+  #cmMiniChartCard.is-collapsed {
+    width: auto !important;
+  }
+  #cmMiniChartCard.is-collapsed .pl-mini-chart-canvas {
+    display: none !important;
+  }
+}

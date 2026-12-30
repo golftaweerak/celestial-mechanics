@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="th" class="dark" data-color-mode="dark" data-sim-category="astronomy" data-disable-night-vision="true">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#060b19">
+  <meta name="description" content="ห้องปฏิบัติการจำลองภาคตัดกรวย ความเร็วหลุดพ้น หลุมศักย์ยังผล ระบบสองมวล องค์ประกอบวงโคจร 6 ตัว จุดลากรองจ์ ขีดจำกัดโรช ดาวเทียมค้างฟ้า และการเหวี่ยงตัวด้วยความโน้มถ่วง">
+  <title>กลศาสตร์ท้องฟ้าและพลศาสตร์วงโคจร — Celestial Mechanics Lab</title>
+  <script>
+    if (/[?&]embed=1(?:&|$)/.test(window.location.search)) {
+      document.documentElement.classList.add('gg-embed-mode', 'pl-embed-mode');
+    }
+  </script>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+  <link rel="stylesheet" href="./share/aurora-shell.css?v=13">
+  <link rel="stylesheet" href="./share/physics-lab-shell.css?v=13">
+  <link rel="stylesheet" href="./styles/main.css?v=1">
+</head>
+
+<body class="pl-stage-view">
+  <a href="#panelStage" class="gg-skip-link">ข้ามไปยังภาพจำลอง</a>
+  <header class="app-header gg-topbar">
+    <div class="gg-topbar-left">
+      <button type="button" id="ggSidebarToggleBtn" class="gg-menu-pill" aria-expanded="true"
+        aria-controls="controlSidebar" aria-label="ตั้งค่า" title="ตั้งค่า">
+        <svg class="gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="18" x2="20" y2="18"></line>
+        </svg>
+        <span class="gg-sr-only">ตั้งค่า</span>
+      </button>
+
+      <a href="./" class="gg-brand-title gg-brand-link">
+        <svg class="gg-brand-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(-22 12 12)"></ellipse>
+          <ellipse cx="12" cy="12" rx="7" ry="3.2" transform="rotate(34 12 12)"></ellipse>
+        </svg>
+        <span class="brand-title">กลศาสตร์ท้องฟ้า</span>
+      </a>
+    </div>
+
+    <nav class="main-tabs gg-main-tabs" role="tablist" aria-label="โหมดการทดลอง">
+      <button type="button" class="tab-btn" role="tab" id="tabBtnMode1" aria-selected="true" data-mode="mode1">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.5"></circle>
+          <path d="M12 4a8 8 0 1 1-7 4"></path>
+        </svg>
+        <span class="gg-tab-label-desktop">พลังงาน &amp; ภาคตัดกรวย</span>
+        <span class="gg-tab-label-mobile">ภาคตัดกรวย</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tabBtnMode2" aria-selected="false" data-mode="mode2">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="8" cy="12" r="3"></circle>
+          <circle cx="17" cy="12" r="2.2"></circle>
+          <path d="M11 12h4"></path>
+        </svg>
+        <span class="gg-tab-label-desktop">สองมวล &amp; องค์ประกอบ</span>
+        <span class="gg-tab-label-mobile">สองมวล</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tabBtnMode3" aria-selected="false" data-mode="mode3">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <ellipse cx="12" cy="12" rx="9" ry="5"></ellipse>
+          <circle cx="12" cy="12" r="2"></circle>
+          <circle cx="5" cy="12" r="1.3" fill="currentColor"></circle>
+          <circle cx="19" cy="12" r="1.3" fill="currentColor"></circle>
+        </svg>
+        <span class="gg-tab-label-desktop">ลากรองจ์ &amp; โรช</span>
+        <span class="gg-tab-label-mobile">ลากรองจ์</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tabBtnMode4" aria-selected="false" data-mode="mode4">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M4 18c4-10 12-10 16-2"></path>
+        </svg>
+        <span class="gg-tab-label-desktop">ดาวเทียม &amp; เหวี่ยงตัว</span>
+        <span class="gg-tab-label-mobile">ดาวเทียม</span>
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tabBtnCharts" aria-selected="false" data-mode="charts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <path d="M3 3v18h18"></path>
+          <path d="m7 15 4-4 4 3 5-7"></path>
+        </svg>
+        <span class="gg-tab-label-desktop">กราฟวิเคราะห์</span>
+        <span class="gg-tab-label-mobile">กราฟ</span>
+      </button>
+    </nav>
+
+    <div class="gg-topbar-right header-actions">
+      <button type="button" id="nightVisionBtn" class="gg-icon-btn" hidden data-disable-night-vision="true"
+        aria-hidden="true" tabindex="-1" aria-label="โหมดไฟฉายสีแดง">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+      </button>
+
+      <button type="button" id="ggColorModeBtn" class="gg-icon-btn" aria-label="สลับโหมดสว่างหรือมืด" title="สลับโหมดสว่าง/มืด">
+        <svg class="gg-theme-icon-sun gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="gg-theme-icon-moon gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+      </button>
+
+      <button type="button" class="gg-icon-btn" id="ggFullscreenBtn" aria-label="ขยายเต็มจอ" aria-pressed="false" title="ขยายเต็มจอ (F)">
+        <svg class="gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3"></path>
+          <path d="M21 8V5a2 2 0 0 0-2-2h-3"></path>
+          <path d="M3 16v3a2 2 0 0 0 2 2h3"></path>
+          <path d="M16 21h3a2 2 0 0 0 2-2v-3"></path>
+        </svg>
+      </button>
+
+      <button type="button" class="gg-icon-btn" id="openGuideBtn" aria-label="เปิดคู่มือการใช้งาน" title="คู่มือสรุปบทเรียน">
+        <svg class="gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+          <path d="M12 17h.01"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <aside id="controlSidebar" class="gg-aurora-sidebar" aria-label="แผงควบคุมกลศาสตร์ท้องฟ้า">
+    <div class="gg-aurora-surface">
+      <div class="gg-aurora-glow" aria-hidden="true"></div>
+      <div class="gg-sidebar-header">
+        <h2 class="gg-sidebar-title">
+          <svg class="gg-svg-icon gg-anim-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1Z"></path></svg>
+          <span>ควบคุมการทดลอง</span>
+        </h2>
+        <button type="button" id="ggSidebarCloseBtn" class="gg-icon-btn" aria-label="ปิดแผงควบคุม">
+          <svg class="gg-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="pl-sb-tabs" role="tablist" aria-label="แท็บย่อยแผงควบคุม">
+        <button type="button" class="pl-sb-tab is-active" data-sb-tab="params" role="tab" aria-selected="true">ตัวแปร</button>
+        <button type="button" class="pl-sb-tab" data-sb-tab="discover" role="tab" aria-selected="false">ภารกิจ</button>
+        <button type="button" class="pl-sb-tab" data-sb-tab="layers" role="tab" aria-selected="false">แสดงผล</button>
+      </div>
+      <div class="gg-sidebar-body">
+        <div class="pl-sb-pane" data-sb-pane="params">
+          <label class="pl-show-all-row" for="chkShowAllParams">
+            <span>เปิดทุกตัวแปร</span>
+            <input type="checkbox" id="chkShowAllParams">
+          </label>
+
+          <div class="pl-glossary-row" aria-label="คำศัพท์กลศาสตร์ท้องฟ้า">
+            <button type="button" class="pl-term-chip" data-term="ConicSections">ภาคตัดกรวย</button>
+            <button type="button" class="pl-term-chip" data-term="EscapeVelocity">หลุดพ้น</button>
+            <button type="button" class="pl-term-chip" data-term="VirialTheorem">วิเรียล</button>
+            <button type="button" class="pl-term-chip" data-term="Barycenter">ศูนย์กลางมวล</button>
+            <button type="button" class="pl-term-chip" data-term="LagrangePoints">L1–L5</button>
+            <button type="button" class="pl-term-chip" data-term="RocheLimit">โรช</button>
+            <button type="button" class="pl-term-chip" data-term="GravityAssist">เหวี่ยงตัว</button>
+          </div>
+
+          <div class="pl-charts-param-wrap" id="cmChartsParamWrap" hidden>
+            <div class="pl-field-head" style="margin-top:4px;margin-bottom:2px;">
+              <span style="font-size:0.75rem;color:var(--text-muted);font-weight:600;">เลือกหมวดวิเคราะห์บนกราฟ:</span>
+            </div>
+            <div class="pl-seg pl-charts-param-switch" id="cmChartsParamSwitch" hidden role="group" aria-label="เลือกหัวข้อตัวแปรสำหรับกราฟ">
+              <button type="button" class="pl-seg-btn is-active" data-chart-param="1A">ศักย์</button>
+              <button type="button" class="pl-seg-btn" data-chart-param="2A">สองมวล</button>
+              <button type="button" class="pl-seg-btn" data-chart-param="3A">ลากรองจ์</button>
+              <button type="button" class="pl-seg-btn" data-chart-param="4A">ดาวเทียม</button>
+            </div>
+          </div>
+
+          <!-- 1A: Newton's Cannonball & Conic Sections -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="1A">
+            <h3 class="pl-card-title">ปืนใหญ่นิวตัน &amp; ภาคตัดกรวย</h3>
+            <div class="cm-jump-row">
+              <button type="button" class="cm-jump-btn" data-eta-jump="0.80">ตกกระทบ</button>
+              <button type="button" class="cm-jump-btn" data-eta-jump="1.00">วงกลม</button>
+              <button type="button" class="cm-jump-btn" data-eta-jump="1.22">วงรี</button>
+              <button type="button" class="cm-jump-btn" data-eta-jump="1.414">หลุดพ้น</button>
+              <button type="button" class="cm-jump-btn" data-eta-jump="1.70">ไฮเปอร์โบลา</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slEta">อัตราส่วนความเร็ว (<span data-latex="\eta = v_0/v_{\text{circ}}">η</span>)</label><button type="button" class="pl-term-btn" data-term="EscapeVelocity" aria-label="คำอธิบายความเร็วหลุดพ้น">?</button></div><span class="pl-val" id="slEtaVal">0.92</span></div>
+              <input type="range" id="slEta" min="0.4" max="2.0" step="0.01" value="0.92">
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><label for="slR0">ระยะปล่อยเริ่มต้น (R<sub>E</sub>)</label><span class="pl-val" id="slR0Val">1.25 R</span></div>
+              <input type="range" id="slR0" min="1.05" max="2.5" step="0.05" value="1.25">
+            </div>
+            <div class="cm-readout-pill" id="cm1AReadout">e = 0.15 • ตกกระทบพื้นโลก</div>
+            <details class="pl-advanced-details" data-adv-group="1A">
+              <summary><span>+ ปัจจัยเพิ่มเติม (1)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slGamma">มุมยิงเทียบแนวระดับ (γ)</label><span class="pl-val" id="slGammaVal">0°</span></div>
+                  <input type="range" id="slGamma" min="-35" max="35" step="1" value="0">
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 1B: Effective Potential & Virial Theorem -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="1B" hidden>
+            <h3 class="pl-card-title">หลุมศักย์ยังผล &amp; ทฤษฎีบทวิเรียล</h3>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slEta1B">อัตราส่วนความเร็ว (η)</label><button type="button" class="pl-term-btn" data-term="VirialTheorem" aria-label="คำอธิบายทฤษฎีบทวิเรียล">?</button></div><span class="pl-val" id="slEta1BVal">0.92</span></div>
+              <input type="range" id="slEta1B" min="0.6" max="1.75" step="0.01" value="0.92">
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><label for="slR01B">ระยะเริ่มต้น (R<sub>E</sub>)</label><span class="pl-val" id="slR01BVal">1.25 R</span></div>
+              <input type="range" id="slR01B" min="1.05" max="2.5" step="0.05" value="1.25">
+            </div>
+            <div class="cm-readout-pill" id="cm1BReadout">⟨K⟩ + ⟨U⟩ = E</div>
+          </div>
+
+          <!-- 2A: Two-Body Barycenter -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="2A" hidden>
+            <h3 class="pl-card-title">ระบบสองมวล &amp; จุดศูนย์กลางมวล</h3>
+            <div class="cm-jump-row">
+              <button type="button" class="cm-jump-btn is-active" data-tb-preset="earth-moon">โลก–จันทร์</button>
+              <button type="button" class="cm-jump-btn" data-tb-preset="pluto-charon">พลูโต–คารอน</button>
+              <button type="button" class="cm-jump-btn" data-tb-preset="sirius-ab">ซิริอัส A–B</button>
+              <button type="button" class="cm-jump-btn" data-tb-preset="equal-binary">มวลเท่ากัน</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slMassQ">อัตราส่วนมวล (q = M<sub>2</sub>/M<sub>1</sub>)</label><button type="button" class="pl-term-btn" data-term="Barycenter" aria-label="คำอธิบายจุดศูนย์กลางมวลร่วม">?</button></div><span class="pl-val" id="slMassQVal">0.012</span></div>
+              <input type="range" id="slMassQ" min="0.01" max="1.0" step="0.005" value="0.0123">
+            </div>
+            <div class="cm-readout-pill" id="cm2AReadout">จุดศูนย์กลางมวลอยู่ภายในดาวหลัก</div>
+            <details class="pl-advanced-details" data-adv-group="2A">
+              <summary><span>+ ปัจจัยเพิ่มเติม (1)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slTbEcc">ความรีวงโคจร (e)</label><span class="pl-val" id="slTbEccVal">0.06</span></div>
+                  <input type="range" id="slTbEcc" min="0" max="0.75" step="0.01" value="0.055">
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 2B: 6 Classical Orbital Elements -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="2B" hidden>
+            <h3 class="pl-card-title">องค์ประกอบวงโคจร 6 ตัว</h3>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slElemInc">มุมเอียงระนาบ (i)</label><button type="button" class="pl-term-btn" data-term="OrbitalElements" aria-label="คำอธิบายองค์ประกอบวงโคจร">?</button></div><span class="pl-val" id="slElemIncVal">32°</span></div>
+              <input type="range" id="slElemInc" min="0" max="180" step="1" value="32">
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><label for="slElemEcc">ความรี (e)</label><span class="pl-val" id="slElemEccVal">0.18</span></div>
+              <input type="range" id="slElemEcc" min="0" max="0.78" step="0.01" value="0.18">
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><label for="slElemNu">มุมจริง (ν)</label><span class="pl-val" id="slElemNuVal">35°</span></div>
+              <input type="range" id="slElemNu" min="0" max="360" step="1" value="35">
+            </div>
+            <div class="cm-readout-pill" id="cm2BReadout">โคจรตามทิศหลัก (Prograde)</div>
+            <details class="pl-advanced-details" data-adv-group="2B">
+              <summary><span>+ ปัจจัยเพิ่มเติม (3)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slElemA">กึ่งแกนเอก (a)</label><span class="pl-val" id="slElemAVal">2.20 AU</span></div>
+                  <input type="range" id="slElemA" min="1.0" max="3.8" step="0.1" value="2.2">
+                </div>
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slElemRaan">ลองจิจูดโหนดขึ้น (Ω)</label><span class="pl-val" id="slElemRaanVal">45°</span></div>
+                  <input type="range" id="slElemRaan" min="0" max="360" step="1" value="45">
+                </div>
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slElemArgp">มุมจุดใกล้สุด (ω)</label><span class="pl-val" id="slElemArgpVal">60°</span></div>
+                  <input type="range" id="slElemArgp" min="0" max="360" step="1" value="60">
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 3A: Lagrange Points L1-L5 -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="3A" hidden>
+            <h3 class="pl-card-title">จุดลากรองจ์ L1–L5</h3>
+            <div class="cm-jump-row">
+              <button type="button" class="cm-jump-btn" data-cr-preset="sun-earth">JWST (L2)</button>
+              <button type="button" class="cm-jump-btn" data-cr-preset="earth-moon">โลก–จันทร์</button>
+              <button type="button" class="cm-jump-btn" data-cr-preset="sun-jupiter">โทรจัน</button>
+              <button type="button" class="cm-jump-btn is-active" data-cr-preset="unstable-pair">ไม่เสถียร</button>
+            </div>
+            <div class="pl-seg">
+              <button type="button" class="pl-seg-btn is-active" data-cr-frame="corotating">กรอบหมุนตาม</button>
+              <button type="button" class="pl-seg-btn" data-cr-frame="inertial">กรอบเฉื่อย</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slCrMu">พารามิเตอร์มวล (μ)</label><button type="button" class="pl-term-btn" data-term="LagrangePoints" aria-label="คำอธิบายจุดลากรองจ์">?</button></div><span class="pl-val" id="slCrMuVal">0.055</span></div>
+              <input type="range" id="slCrMu" min="0.005" max="0.08" step="0.001" value="0.055">
+            </div>
+            <div class="cm-readout-pill" id="cm3AReadout">L4/L5: ไม่เสถียร (μ ≥ 0.0385)</div>
+          </div>
+
+          <!-- 3B: Roche Limit & Tidal Forces -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="3B" hidden>
+            <h3 class="pl-card-title">แรงไทดัล &amp; ขีดจำกัดโรช</h3>
+            <div class="pl-seg">
+              <button type="button" class="pl-seg-btn is-active" data-roche-type="rigid">บริวารแข็ง</button>
+              <button type="button" class="pl-seg-btn" data-roche-type="fluid">บริวารของเหลว</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slRocheD">ระยะห่างจากดาวหลัก (R<sub>M</sub>)</label><button type="button" class="pl-term-btn" data-term="RocheLimit" aria-label="คำอธิบายขีดจำกัดโรช">?</button></div><span class="pl-val" id="slRocheDVal">2.60 R</span></div>
+              <input type="range" id="slRocheD" min="1.2" max="4.2" step="0.05" value="2.6">
+            </div>
+            <div class="cm-readout-pill" id="cm3BReadout">คงรูปทรงกลม</div>
+            <details class="pl-advanced-details" data-adv-group="3B">
+              <summary><span>+ ปัจจัยเพิ่มเติม (1)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slRocheRho">อัตราส่วนความหนาแน่น (ρ<sub>M</sub>/ρ<sub>m</sub>)</label><span class="pl-val" id="slRocheRhoVal">0.75</span></div>
+                  <input type="range" id="slRocheRho" min="0.4" max="2.5" step="0.05" value="0.75">
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 4A: Satellites & Delta-v Maneuvers -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="4A" hidden>
+            <h3 class="pl-card-title">ดาวเทียม &amp; การจุดจรวด Δv</h3>
+            <div class="cm-jump-row">
+              <button type="button" class="cm-jump-btn is-active" data-sat-preset="leo">LEO</button>
+              <button type="button" class="cm-jump-btn" data-sat-preset="meo">GPS</button>
+              <button type="button" class="cm-jump-btn" data-sat-preset="molniya">Molniya</button>
+              <button type="button" class="cm-jump-btn" data-sat-preset="geo">ค้างฟ้า GEO</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slSatAlt">ความสูงวงโคจร (km)</label><button type="button" class="pl-term-btn" data-term="Geostationary" aria-label="คำอธิบายวงโคจรค้างฟ้า GEO">?</button></div><span class="pl-val" id="slSatAltVal">400 km</span></div>
+              <input type="range" id="slSatAlt" min="250" max="40000" step="100" value="400">
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><label for="slSatDv">จุดจรวด Δv (km/s)</label><span class="pl-val" id="slSatDvVal">0.00 km/s</span></div>
+              <input type="range" id="slSatDv" min="-1.5" max="2.5" step="0.05" value="0">
+            </div>
+            <div class="cm-readout-pill" id="cm4AReadout">P = 1.54 ชม. • v = 7.67 km/s</div>
+            <details class="pl-advanced-details" data-adv-group="4A">
+              <summary><span>+ ปัจจัยเพิ่มเติม (3)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slSatEcc">ความรีวงโคจร (e)</label><span class="pl-val" id="slSatEccVal">0.00</span></div>
+                  <input type="range" id="slSatEcc" min="0" max="0.78" step="0.01" value="0">
+                </div>
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slSatInc">มุมเอียงระนาบ (i)</label><span class="pl-val" id="slSatIncVal">51.6°</span></div>
+                  <input type="range" id="slSatInc" min="0" max="98" step="0.5" value="51.6">
+                </div>
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slSatDi">เปลี่ยนระนาบ Δi (°)</label><span class="pl-val" id="slSatDiVal">0°</span></div>
+                  <input type="range" id="slSatDi" min="0" max="60" step="1" value="0">
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <!-- 4B: Gravity Assist -->
+          <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="4B" hidden>
+            <h3 class="pl-card-title">การเหวี่ยงตัวด้วยความโน้มถ่วง</h3>
+            <div class="pl-field">
+              <label for="selGaPlanet" class="pl-field-head" style="margin-bottom:4px;"><span>ดาวเคราะห์ที่เฉียดผ่าน</span></label>
+              <select id="selGaPlanet">
+                <option value="venus">ดาวศุกร์</option>
+                <option value="earth">โลก</option>
+                <option value="mars">ดาวอังคาร</option>
+                <option value="jupiter" selected>ดาวพฤหัสบดี</option>
+                <option value="saturn">ดาวเสาร์</option>
+              </select>
+            </div>
+            <div class="pl-seg">
+              <button type="button" class="pl-seg-btn is-active" data-ga-side="leading">เฉียดด้านหน้า (เบรก)</button>
+              <button type="button" class="pl-seg-btn" data-ga-side="trailing">เฉียดด้านหลัง (เร่ง)</button>
+            </div>
+            <div class="pl-field">
+              <div class="pl-field-head"><div class="pl-label-wrap"><label for="slGaRp">ระยะใกล้สุด (R<sub>p</sub>)</label><button type="button" class="pl-term-btn" data-term="GravityAssist" aria-label="คำอธิบายการเหวี่ยงตัว">?</button></div><span class="pl-val" id="slGaRpVal">3.0 R</span></div>
+              <input type="range" id="slGaRp" min="1.4" max="8.0" step="0.1" value="3.0">
+            </div>
+            <div class="cm-readout-pill" id="cm4BReadout">ΔV = −4.2 km/s</div>
+            <details class="pl-advanced-details" data-adv-group="4B">
+              <summary><span>+ ปัจจัยเพิ่มเติม (1)</span><span class="pl-adv-badge" hidden></span></summary>
+              <div class="pl-advanced-body">
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slGaVInf">ความเร็วเข้าหา v<sub>∞</sub> (km/s)</label><span class="pl-val" id="slGaVInfVal">9.0 km/s</span></div>
+                  <input type="range" id="slGaVInf" min="3.0" max="18.0" step="0.5" value="9.0">
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="pl-sb-pane" data-sb-pane="discover" hidden>
+          <div class="gg-rpg-card pl-card">
+            <h3 class="pl-card-title">ภารกิจทดลองอัตโนมัติ (8 ภารกิจ)</h3>
+            <div class="pl-mission-progress" id="cmMissionProgress">ภารกิจสำเร็จ 0/8</div>
+            <div id="cmMissionList"></div>
+          </div>
+          <div class="gg-rpg-card pl-card">
+            <h3 class="pl-card-title">กรณีศึกษาด่วน (10 กรณี)</h3>
+            <div id="cmScenarioList"></div>
+          </div>
+        </div>
+
+        <div class="pl-sb-pane" data-sb-pane="layers" hidden>
+          <div class="gg-rpg-card pl-card">
+            <h3 class="pl-card-title">องค์ประกอบและป้ายกำกับบนภาพ</h3>
+            <label class="pl-switch-row" for="chkTrueScale">
+              <span>สเกลจริง 1:1</span>
+              <input type="checkbox" id="chkTrueScale">
+            </label>
+            <label class="pl-switch-row" for="chkShowContours">
+              <span>เส้น/พื้นผิวศักย์โน้มถ่วง</span>
+              <input type="checkbox" id="chkShowContours" checked>
+            </label>
+            <label class="pl-switch-row" for="chkShowVectors">
+              <span>เวกเตอร์ความเร็ว / แรงไทดัล</span>
+              <input type="checkbox" id="chkShowVectors" checked>
+            </label>
+            <label class="pl-switch-row" for="chkShowLabels">
+              <span>ป้ายกำกับบนภาพ</span>
+              <input type="checkbox" id="chkShowLabels" checked>
+            </label>
+            <label class="pl-switch-row" for="chkShowMechBar">
+              <span>กล่องสรุปกลไก</span>
+              <input type="checkbox" id="chkShowMechBar" checked>
+            </label>
+          </div>
+        </div>
+
+        <div id="ggLabSwitcherSlot" class="gg-lab-switcher-slot"></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="gg-workspace-main">
+    <section id="panelStage" class="pl-stage-panel" aria-label="พื้นที่จำลองกลศาสตร์ท้องฟ้า">
+      <div class="pl-canvas-wrap">
+        <canvas id="cmCanvas" class="pl-canvas" tabindex="0" aria-label="ภาพจำลองกลศาสตร์ท้องฟ้า"></canvas>
+      </div>
+
+      <div class="pl-stage-top">
+        <div class="pl-toolbar-pill pl-subview-bar" id="cmSubViewBar" role="group" aria-label="มุมมองย่อย"></div>
+        <div class="pl-toolbar-pill pl-view-pill" role="group" aria-label="รูปแบบการแสดงภาพ">
+          <button type="button" class="pl-chip-btn is-active" id="cmView3dBtn" data-view-mode="3d" aria-pressed="true">จำลอง</button>
+          <button type="button" class="pl-chip-btn" id="cmViewDiagramBtn" data-view-mode="diagram" aria-pressed="false">Diagram 2 มิติ</button>
+          <button type="button" class="pl-chip-btn" id="cmViewCompareBtn" data-view-mode="compare" aria-pressed="false">จอคู่ 50:50</button>
+          <span class="pl-sep" aria-hidden="true"></span>
+          <button type="button" class="pl-chip-btn" id="btnResetCam" data-webgl-only title="รีเซ็ตมุมกล้อง">รีเซ็ตมุมกล้อง</button>
+          <button type="button" class="pl-chip-btn" id="cmDisplayBtn" aria-expanded="false" aria-controls="cmDisplayPopover">แสดงผล</button>
+        </div>
+        <a class="pl-embed-open-btn gg-embed-open-full" id="cmEmbedOpenBtn" target="_blank" rel="noopener">เปิดเต็มจอ</a>
+      </div>
+
+      <aside class="pl-mech-bar" id="cmMechanismBar" aria-live="polite">
+        <div class="pl-mech-head">
+          <strong id="cmMechTitle">ปืนใหญ่นิวตัน &amp; ภาคตัดกรวย</strong>
+          <button type="button" class="pl-mini-btn" id="cmMechCloseBtn" aria-label="ซ่อนสรุปกลไก">ซ่อน</button>
+        </div>
+        <div id="cmMechFormula" class="pl-mech-formula"></div>
+        <div id="cmMechBody">ปรับอัตราส่วนความเร็ว η เพื่อสำรวจการเปลี่ยนรูปทรงวงโคจร</div>
+      </aside>
+
+      <aside class="pl-mission-hud" id="cmMissionHud" hidden aria-live="polite">
+        <div class="pl-mech-head">
+          <div><strong id="cmMissionHudTitle">ภารกิจ</strong><span class="pl-mission-badge" id="cmMissionHudBadge">ขั้นตอนย่อย 0/2</span></div>
+          <button type="button" class="pl-mini-btn" id="cmMissionHudCloseBtn">ปิด</button>
+        </div>
+        <p class="pl-mission-goal" id="cmMissionHudGoal"></p>
+        <ul class="pl-mission-checks" id="cmMissionHudChecks"></ul>
+        <div class="pl-mission-hint" id="cmMissionHudHint" hidden></div>
+        <p class="pl-mission-explain" id="cmMissionHudExplain" hidden></p>
+        <div class="pl-mission-actions">
+          <button type="button" class="pl-mini-btn" id="cmMissionHintBtn">คำใบ้</button>
+          <button type="button" class="pl-mini-btn is-accent" id="cmMissionSolveBtn" disabled>เฉลยตั้งค่า</button>
+        </div>
+      </aside>
+
+      <div class="pl-first-tip" id="cmFirstTimeTip" hidden>
+        <span>แตะเพื่อหมุนมุมกล้อง • กดเล่นเพื่อดูการเคลื่อนที่</span>
+        <button type="button" class="pl-tip-close" id="cmTipCloseBtn" aria-label="ปิดคำแนะนำ">&times;</button>
+      </div>
+
+      <div class="pl-quick-wrap" id="cmQuickWrap" hidden>
+        <div class="pl-quick-bar" id="cmQuickBar" role="region" aria-label="ปรับตัวแปรด่วน"></div>
+      </div>
+
+      <aside class="pl-mini-chart" id="cmMiniChartCard" aria-label="กราฟคู่ภาพจำลอง">
+        <div class="pl-mini-chart-head">
+          <div class="pl-mini-tabs" role="tablist" aria-label="มุมมองกราฟจิ๋ว">
+            <button type="button" class="pl-mini-tab is-active" role="tab" aria-selected="true">กราฟ</button>
+          </div>
+          <div class="pl-mini-actions">
+            <button type="button" class="pl-mini-icon-btn pl-split-btn" id="cmSplitBtn" aria-pressed="false" title="ขยายดูกราฟแบบจอคู่ 50:50" aria-label="ขยายกราฟ">ขยาย</button>
+            <button type="button" class="pl-mini-icon-btn pl-mini-collapse-btn" id="cmMiniCollapseBtn" title="พับหรือกางกราฟจิ๋ว" aria-label="พับกราฟ">พับ</button>
+          </div>
+        </div>
+        <canvas id="cmMiniChartCanvas" class="pl-mini-chart-canvas"></canvas>
+      </aside>
+    </section>
+
+    <div class="pl-dock-wrap" id="cmControlDock">
+      <div class="pl-dock" role="toolbar" aria-label="ควบคุมเวลาการจำลอง">
+        <button type="button" class="pl-dock-btn is-primary" id="cmPlayBtn" aria-label="เล่นหรือหยุดแอนิเมชัน" title="เล่น / หยุด">
+          <svg class="pl-icon-play" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7Z"></path>
+          </svg>
+          <svg class="pl-icon-pause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 5h4v14H6ZM14 5h4v14h-4Z"></path>
+          </svg>
+        </button>
+        <button type="button" class="pl-dock-btn" id="cmSpeedBtn" title="เปลี่ยนความเร็วภาพช้า">1×</button>
+        <button type="button" class="pl-dock-btn" id="cmResetBtn">รีเซ็ต</button>
+        <button type="button" class="pl-dock-btn pl-quick-toggle" id="cmQuickToggleBtn" aria-expanded="false" title="เปิดหรือปิดแถบปรับค่าด่วน">ปรับค่า</button>
+        <span class="pl-dock-status" id="cmDockStatus">η 0.92 • e 0.15</span>
+      </div>
+    </div>
+
+    <section id="panelCharts" class="pl-charts-panel" hidden aria-label="กราฟวิเคราะห์ข้อมูล">
+      <div class="pl-charts-header">
+        <div class="pl-charts-header-row">
+          <h2>กราฟวิเคราะห์กลศาสตร์ท้องฟ้า</h2>
+          <button type="button" class="pl-chip-btn pl-charts-sheet-btn" id="cmChartsSheetBtn">ปรับค่าทั้งหมด</button>
+        </div>
+        <p>เชื่อมโยงหลุมศักย์ยังผล ความเร็วแนวเล็งระบบสองมวล ศักย์จุดลากรองจ์ แรงไทดัล และวงโคจรดาวเทียมรอบโลก</p>
+      </div>
+      <div class="pl-chart-grid">
+        <article class="pl-chart-card">
+          <h2>หลุมศักย์ยังผล &amp; พลังงานจำเพาะ</h2>
+          <div class="chart-formula" data-latex="U_{\text{eff}}(r) = -\frac{\mu}{r} + \frac{h^2}{2r^2}">U<sub>eff</sub>(r) = −μ/r + h²/(2r²)</div>
+          <p>เส้นทึบ = U<sub>eff</sub> • เส้นประ = พลังงานจำเพาะ ε (จุดเปลี่ยนทิศ r<sub>p</sub> และ r<sub>a</sub>)</p>
+          <canvas id="cmChartPotential" class="pl-chart-canvas"></canvas>
+        </article>
+        <article class="pl-chart-card">
+          <h2>ความเร็วแนวเล็งระบบสองมวล &amp; ระยะห่าง</h2>
+          <div class="chart-formula" data-latex="v_{r,1} M_1 + v_{r,2} M_2 = 0">v<sub>r1</sub>M<sub>1</sub> + v<sub>r2</sub>M<sub>2</sub> = 0</div>
+          <p>เส้นทึบ = ความเร็วแนวเล็ง v<sub>r1</sub>, v<sub>r2</sub> (km/s) • เส้นประ = ระยะห่าง r (AU, แกนขวา)</p>
+          <canvas id="cmChartTwoBody" class="pl-chart-canvas"></canvas>
+        </article>
+        <article class="pl-chart-card">
+          <h2>ศักย์โรชตามแนว L3–L1–L2 &amp; แรงไทดัล</h2>
+          <div class="chart-formula" data-latex="Φ_{\text{eff}}(x) = -\frac{1-\mu}{r_1} - \frac{\mu}{r_2} - \frac{x^2}{2}">Φ<sub>eff</sub>(x) = −(1−μ)/r<sub>1</sub> − μ/r<sub>2</sub> − x²/2</div>
+          <p>เส้นทึบ = Φ<sub>eff</sub>(x) • เส้นประ = อัตราส่วนแรงไทดัลต่อแรงยึดตัว (แกนขวา)</p>
+          <canvas id="cmChartLagrange" class="pl-chart-canvas"></canvas>
+        </article>
+        <article class="pl-chart-card">
+          <h2>อัตราเร็วและคาบดาวเทียมรอบโลก</h2>
+          <div class="chart-formula" data-latex="v = \sqrt{\frac{\mu}{R_E+h}},\; P = 2\pi\sqrt{\frac{(R_E+h)^3}{\mu}}">v = √(μ/r), P = 2π√(r³/μ)</div>
+          <p>เส้นทึบ = อัตราเร็ว v (km/s) • เส้นประ = คาบ P (ชม., แกนขวาแสดง GEO 35,786 km)</p>
+          <canvas id="cmChartSatellites" class="pl-chart-canvas"></canvas>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div class="pl-popover" id="cmDisplayPopover" role="dialog" aria-label="ตั้งค่าการแสดงผล" hidden>
+    <div class="pl-popover-head">
+      <h3>ตั้งค่าการแสดงผล</h3>
+      <button type="button" class="pl-icon-close" id="cmDisplayCloseBtn" aria-label="ปิดหน้าต่างแสดงผล">&times;</button>
+    </div>
+    <label class="pl-switch-row" for="popTrueScale">
+      <span>สเกลจริง 1:1</span>
+      <input type="checkbox" id="popTrueScale">
+    </label>
+    <label class="pl-switch-row" for="popShowContours">
+      <span>เส้น/พื้นผิวศักย์โน้มถ่วง</span>
+      <input type="checkbox" id="popShowContours" checked>
+    </label>
+    <label class="pl-switch-row" for="popShowVectors">
+      <span>เวกเตอร์ความเร็ว / แรงไทดัล</span>
+      <input type="checkbox" id="popShowVectors" checked>
+    </label>
+    <label class="pl-switch-row" for="popShowLabels">
+      <span>ป้ายกำกับบนภาพ</span>
+      <input type="checkbox" id="popShowLabels" checked>
+    </label>
+    <label class="pl-switch-row" for="popShowMechBar">
+      <span>กล่องสรุปกลไก</span>
+      <input type="checkbox" id="popShowMechBar" checked>
+    </label>
+    <div class="pl-pop-actions">
+      <button type="button" class="pl-mini-btn" id="cmMechToggleBtn" aria-pressed="true">ซ่อน/แสดงสรุปกลไก</button>
+      <button type="button" class="pl-mini-btn is-accent" id="btnExportDiagramPng">ส่งออก Diagram PNG</button>
+      <button type="button" class="pl-mini-btn gg-copy-quiz-btn" id="btnCopyQuizLink" title="คลิกคัดลอกลิงก์ฝัง (Shift+คลิก คัดลอกโค้ดข้อสอบ)">คัดลอกลิงก์ฝังข้อสอบ</button>
+    </div>
+  </div>
+
+  <dialog id="guideDialog" class="pl-guide-dialog" aria-labelledby="guideTitle">
+    <div class="pl-guide-head">
+      <h2 id="guideTitle">คู่มือสรุป: กลศาสตร์ท้องฟ้าและพลศาสตร์วงโคจร</h2>
+      <button type="button" class="pl-icon-close" id="closeGuideBtn" aria-label="ปิดคู่มือ">&times;</button>
+    </div>
+    <p><strong>1. พลังงาน &amp; ภาคตัดกรวย:</strong> <span data-latex="\varepsilon = v^2/2 - \mu/r">ε = v²/2 − μ/r</span> กำหนดวงโคจรเป็นวงกลม/วงรี (ε &lt; 0), พาราโบลาหลุดพ้น (ε = 0), หรือไฮเปอร์โบลา (ε &gt; 0) และวงโคจรปิดเสถียรเป็นไปตามทฤษฎีบทวิเรียล 2⟨K⟩ + ⟨U⟩ = 0</p>
+    <p><strong>2. ระบบสองมวล &amp; องค์ประกอบ 6 ตัว:</strong> ทั้งสองวัตถุโคจรรอบจุดศูนย์กลางมวลร่วม (a<sub>1</sub>M<sub>1</sub> = a<sub>2</sub>M<sub>2</sub>) ส่วน (a, e, i, Ω, ω, ν) กำหนดตำแหน่งและระนาบวงโคจรได้อย่างสมบูรณ์</p>
+    <p><strong>3. จุดลากรองจ์ &amp; ขีดจำกัดโรช:</strong> จุด L4, L5 เสถียรเมื่อ M<sub>1</sub>/M<sub>2</sub> &gt; 24.96 และหากบริวารเข้าใกล้กว่าระยะโรช (2.44 R สำหรับของเหลว) แรงไทดัลจะฉีกออกเป็นวงแหวน</p>
+    <p><strong>4. ดาวเทียม &amp; การเหวี่ยงตัว:</strong> ดาวเทียมค้างฟ้า GEO สูง 35,786 km มีคาบเท่าวันดาราคติ (86,164 s) และการเฉียดด้านหลังดาวเคราะห์ช่วยเพิ่มความเร็วในกรอบดวงอาทิตย์ (เป็นระบบเปิดของยานที่แลกเปลี่ยนโมเมนตัมและพลังงานกับดาวเคราะห์)</p>
+  </dialog>
+
+  <div class="pl-term-popover" id="cmTermPopover" role="dialog" aria-modal="false" hidden>
+    <div class="pl-term-popover-head">
+      <h4 class="pl-term-popover-title">คำศัพท์</h4>
+      <button type="button" class="pl-term-popover-close" aria-label="ปิดคำศัพท์">&times;</button>
+    </div>
+    <div class="pl-term-popover-formula"></div>
+    <div class="pl-term-popover-body"></div>
+  </div>
+
+  <script type="module">
+    import { initAuroraSidebar, toggleColorMode } from './share/aurora-sidebar.js?v=13';
+    import { initCelestialMechanicsApp } from './js/app.js?v=1';
+    initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode });
+  </script>
+</body>
+
+</html>

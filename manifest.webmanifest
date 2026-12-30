@@ -1,0 +1,18 @@
+{
+  "name": "กลศาสตร์ท้องฟ้าและพลศาสตร์วงโคจร",
+  "short_name": "กลศาสตร์ท้องฟ้า",
+  "description": "ห้องปฏิบัติการจำลองภาคตัดกรวย หลุมศักย์ยังผล ระบบสองมวล องค์ประกอบวงโคจร 6 ตัว จุดลากรองจ์ ขีดจำกัดโรช ดาวเทียมค้างฟ้า และการเหวี่ยงตัวด้วยความโน้มถ่วง",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#060b19",
+  "theme_color": "#060b19",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
