@@ -1,14 +1,17 @@
 /**
- * Celestial Mechanics Lab — Aurora Real-World Engine v3.6 WebGL2 Renderer
- * Shared single WebGL2 context composited onto the lab's 2D <canvas>.
- * Strict Engine v3.6 invariants:
- *  - withSceneEnvironment + DIORAMA_TONE_MAPPING restore inside finally
- *  - Two-Stage Earth texture boot (256x128 fast -> 1024x512 async IndexedDB)
- *  - SLIM_VECTOR_SPEC (shaftRadius <= 0.016, headLength/headRadius >= 3.4)
- *  - depthWrite: false on all translucent planes/funnels/Hill spheres/Roche arcs
- *  - THREE.NormalBlending in Light Mode (zero Additive washout)
- *  - onWebGLContextChange + registerDprSettleCallback
- *  - Zero internal rAF (strict On-Demand IdleRAF = 0)
+ * Celestial Mechanics Lab — Aurora Real-World Engine v3.6 WebGL2 Renderer (v2 Flagship)
+ * Strict 3D = 2D mathematical parity, ZERO fake curves, ZERO per-frame GPU allocation.
+ * Includes:
+ *  - Convective GLSL solar photosphere shader + soft corona halo
+ *  - Two-Stage Earth texture boot + Rayleigh BackSide atmospheric halo
+ *  - Procedural banded textures for Jupiter, Saturn (+ tilted rings), Mars, Venus & Moon
+ *  - Tangent-aligned 3D spacecraft model (gold bus + solar arrays)
+ *  - Circular glowing particle sprite (getGlowDotTexture) for Roche rings & Trojan swarms
+ *  - Cached pre-allocated surface geometry (1B real solveEffectivePotential funnel, 3A CR3BP rotating surface)
+ *  - Mode 2B tilted orbital plane, +X vernal equinox, periapsis ray, ĥ normal & Ω, i, ω, ν angle arcs
+ *  - Mode 4A Keplerian sync + GEO ring + post-burn Δv / Δi / escape / re-entry preview
+ *  - Mode 4B exact planetocentric hyperbola r(ν) = p / (1 + e cos ν) + asymptotes + δ arc
+ *  - Fixed { sx, sy } labelCollisionGuard & responsive camera aspectFactor
  */
 
 import * as THREE from '../../share/vendor/three.module.min.js';
@@ -18,8 +21,7 @@ import {
   withSceneEnvironment,
   DIORAMA_TONE_MAPPING,
   DIORAMA_TONE_EXPOSURE,
-  onWebGLContextChange,
-  registerDprSettleCallback,
+  getGlowDotTexture,
   projectWorldPt
 } from '../../share/realworld/diorama-core.js?v=13';
 import {
@@ -30,34 +32,40 @@ import {
 import {
   solveConicFromLaunch,
   sampleConicTrajectory,
+  evaluateConicAtPhaseFrac,
+  solveEffectivePotential,
   computeRadialOscillationAtPhase,
   DEG2RAD
-} from '../core/physics-conics-energy.js?v=1';
+} from '../core/physics-conics-energy.js?v=2';
 import {
   TWO_BODY_PRESETS,
   solveTwoBodySystem,
   solveOrbitalElements3D,
   sampleOrbitalEllipse3D
-} from '../core/physics-twobody-elements.js?v=1';
+} from '../core/physics-twobody-elements.js?v=2';
 import {
   CR3BP_PRESETS,
   cr3bpPotential,
   solveLagrangePoints,
   solveRocheLimit
-} from '../core/physics-lagrange-roche.js?v=1';
+} from '../core/physics-lagrange-roche.js?v=2';
 import {
+  R_EARTH_EQ_KM,
+  GEO_RADIUS_KM,
   SATELLITE_PRESETS,
   solveSatelliteOrbit,
   computeGroundTrack,
-  solveGravityAssist
-} from '../core/physics-maneuvers-satellites.js?v=1';
+  evaluateSatelliteAtTime,
+  solveGravityAssist,
+  sampleGravityAssistHyperbola
+} from '../core/physics-maneuvers-satellites.js?v=2';
 import {
   drawCleanLabel,
   getCleanLabelColors,
   labelCollisionGuard,
   measureCleanLabel
 } from '../../share/canvas-labels.js?v=13';
-import { getActiveParamSubview } from '../core/scenarios.js?v=1';
+import { getActiveParamSubview } from '../core/scenarios.js?v=2';
 import {
   drawBackdrop,
   drawVirialInset,
@@ -66,7 +74,7 @@ import {
   filterLabelsOutsideRects,
   resetCmOverlayRects,
   recordCmOverlayRect
-} from './diagram-2d.js?v=1';
+} from './diagram-2d.js?v=2';
 
 export const SLIM_VECTOR_SPEC = Object.freeze({
   shaftRadius: 0.016,
@@ -75,6 +83,79 @@ export const SLIM_VECTOR_SPEC = Object.freeze({
 });
 
 const FONT_FAMILY = "'Sarabun', 'Kanit', 'Noto Sans Thai', sans-serif";
+
+// Pre-allocated scratch vectors to eliminate per-frame allocations
+const _vDir = new THREE.Vector3();
+const _vUp = new THREE.Vector3(0, 1, 0);
+const _vProj = new THREE.Vector3();
+const _vLook = new THREE.Vector3();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _vNorm = new THREE.Vector3();
+const _qTmp = new THREE.Quaternion();
+const _mTmp = new THREE.Matrix4();
+
+const SUN_VERT = /* glsl */ `
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  varying vec3 vLocal;
+  void main() {
+    vLocal = normalize(position);
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vPosW = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const SUN_FRAG = /* glsl */ `
+  uniform float uTime;
+  uniform float uIsDark;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  varying vec3 vLocal;
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  float vnoise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0,0,0));
+    float n100 = hash31(i + vec3(1,0,0));
+    float n010 = hash31(i + vec3(0,1,0));
+    float n110 = hash31(i + vec3(1,1,0));
+    float n001 = hash31(i + vec3(0,0,1));
+    float n101 = hash31(i + vec3(1,0,1));
+    float n011 = hash31(i + vec3(0,1,1));
+    float n111 = hash31(i + vec3(1,1,1));
+    return mix(
+      mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+      f.z
+    );
+  }
+  void main() {
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(cameraPosition - vPosW);
+    float mu = clamp(dot(N, V), 0.0, 1.0);
+    float n1 = vnoise(vLocal * 7.5 + vec3(uTime * 0.22, -uTime * 0.16, uTime * 0.10));
+    float n2 = vnoise(vLocal * 16.0 - vec3(uTime * 0.30, uTime * 0.12, -uTime * 0.18));
+    float gran = n1 * 0.60 + n2 * 0.40;
+    float cell = smoothstep(0.25, 0.78, gran);
+    float limb = pow(mu, 0.44);
+    vec3 seam = vec3(0.72, 0.22, 0.02);
+    vec3 mid = vec3(1.0, 0.58, 0.08);
+    vec3 core = vec3(1.0, 0.92, 0.56);
+    vec3 photosphere = mix(seam, mix(mid, core, cell), smoothstep(0.08, 0.95, cell));
+    vec3 col = mix(vec3(0.68, 0.16, 0.01), photosphere, smoothstep(0.0, 0.72, limb));
+    col *= mix(0.95, 1.06, uIsDark);
+    gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+  }
+`;
 
 const EARTH_VERT = /* glsl */ `
   varying vec2 vUv;
@@ -111,11 +192,35 @@ const EARTH_FRAG = /* glsl */ `
       ? texture2D(uAlbedo, vUv).rgb
       : mix(vec3(0.06, 0.28, 0.62), vec3(0.18, 0.54, 0.34), smoothstep(0.35, 0.65, sin(vUv.x * 16.0) * cos(vUv.y * 10.0) * 0.5 + 0.5));
     vec3 nightCity = uHasTex > 0.5 ? texture2D(uNightLights, vUv).rgb : vec3(0.0);
-    vec3 nightCol = baseCol * mix(0.20, 0.08, uIsDark) + nightCity * smoothstep(0.0, -0.2, ndl) * 0.45;
-    vec3 dayCol = baseCol * (0.22 + 0.95 * diff);
+    vec3 nightCol = baseCol * mix(0.22, 0.09, uIsDark) + nightCity * smoothstep(0.0, -0.2, ndl) * 0.45;
+    vec3 dayCol = baseCol * (0.24 + 0.94 * diff);
     vec3 col = mix(nightCol, dayCol, dayF);
-    col += mix(vec3(0.12, 0.46, 0.88), vec3(0.38, 0.78, 1.0), dayF) * fres * (0.22 + 0.40 * dayF);
+    col += mix(vec3(0.12, 0.46, 0.88), vec3(0.38, 0.78, 1.0), dayF) * fres * (0.24 + 0.40 * dayF);
     gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+  }
+`;
+
+const ATMO_VERT = /* glsl */ `
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vPosW = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const ATMO_FRAG = /* glsl */ `
+  uniform float uIsDark;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  void main() {
+    vec3 N = normalize(vNormalW);
+    vec3 V = normalize(cameraPosition - vPosW);
+    float rim = pow(clamp(1.0 - max(dot(-N, V), 0.0), 0.0, 1.0), 2.8);
+    vec3 col = mix(vec3(0.22, 0.58, 0.95), vec3(0.35, 0.76, 1.0), uIsDark);
+    gl_FragColor = vec4(col, rim * mix(0.28, 0.48, uIsDark));
   }
 `;
 
@@ -123,20 +228,10 @@ let sceneState = null;
 let earthTexStage = 0;
 let earthTexLoading = false;
 let redrawCb = null;
-let hooksBound = false;
+const planetTexCache = new Map();
 
 export function setCelestial3DRedrawCallback(cb) {
   redrawCb = typeof cb === 'function' ? cb : null;
-}
-
-function ensureHooks() {
-  if (hooksBound || typeof document === 'undefined') return;
-  hooksBound = true;
-  onWebGLContextChange((ev) => {
-    if (ev === 'lost') disposeCelestial3D();
-    else if (ev === 'restored') { disposeCelestial3D(); redrawCb?.(); }
-  });
-  registerDprSettleCallback(() => redrawCb?.());
 }
 
 function makeEarthTexturePair(baked) {
@@ -147,6 +242,73 @@ function makeEarthTexturePair(baked) {
   nightTex.colorSpace = THREE.SRGBColorSpace;
   nightTex.needsUpdate = true;
   return { albedoTex, nightTex };
+}
+
+function getProceduralPlanetTexture(kind) {
+  if (typeof document === 'undefined') return null;
+  if (planetTexCache.has(kind)) return planetTexCache.get(kind);
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createLinearGradient(0, 0, 0, c.height);
+  if (kind === 'jupiter') {
+    g.addColorStop(0.0, '#7c6552');
+    g.addColorStop(0.18, '#c8a986');
+    g.addColorStop(0.30, '#9f6d4c');
+    g.addColorStop(0.45, '#e8d7be');
+    g.addColorStop(0.58, '#b56e45');
+    g.addColorStop(0.72, '#d8be9e');
+    g.addColorStop(0.86, '#8d6e58');
+    g.addColorStop(1.0, '#6a584a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    // Subtle turbulence bands & Great Red Spot
+    ctx.fillStyle = 'rgba(180, 72, 48, 0.72)';
+    ctx.beginPath(); ctx.ellipse(154, 78, 22, 10, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'saturn') {
+    g.addColorStop(0.0, '#8f7d5d');
+    g.addColorStop(0.25, '#e4cf9c');
+    g.addColorStop(0.48, '#cbb079');
+    g.addColorStop(0.65, '#f0dfb4');
+    g.addColorStop(0.85, '#b69c6d');
+    g.addColorStop(1.0, '#7d6d52');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+  } else if (kind === 'mars') {
+    g.addColorStop(0.0, '#e2e8f0');
+    g.addColorStop(0.08, '#b45334');
+    g.addColorStop(0.5, '#c2593a');
+    g.addColorStop(0.92, '#8b3a28');
+    g.addColorStop(1.0, '#e2e8f0');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = 'rgba(92, 34, 24, 0.42)';
+    ctx.beginPath(); ctx.ellipse(90, 62, 36, 18, 0.2, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'venus') {
+    g.addColorStop(0.0, '#d8c290');
+    g.addColorStop(0.35, '#eed9a5');
+    g.addColorStop(0.65, '#c9ab6c');
+    g.addColorStop(1.0, '#b59457');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, c.width, c.height);
+  } else {
+    // moon / rocky
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 42; i += 1) {
+      const cx = (i * 73.1) % c.width;
+      const cy = (i * 41.7) % c.height;
+      const r = 3 + (i % 7) * 1.4;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(71,85,105,0.42)' : 'rgba(203,213,225,0.34)';
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  planetTexCache.set(kind, tex);
+  return tex;
 }
 
 function ensureEarthTexturesAsync() {
@@ -200,36 +362,52 @@ function createSlimArrow(colorHex) {
   return grp;
 }
 
-function setSlimArrow(grp, origin, dir, length, colorHex) {
+function setSlimArrow(grp, ox, oy, oz, dx, dy, dz, length, colorHex) {
   if (!grp || length < 0.08) {
     if (grp) grp.visible = false;
     return;
   }
   grp.visible = true;
-  const d = new THREE.Vector3(dir[0], dir[1], dir[2]).normalize();
-  grp.position.set(origin[0], origin[1], origin[2]);
-  grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+  _vDir.set(dx, dy, dz);
+  if (_vDir.lengthSq() < 1e-8) { grp.visible = false; return; }
+  _vDir.normalize();
+  grp.position.set(ox, oy, oz);
+  grp.quaternion.setFromUnitVectors(_vUp, _vDir);
   const shaftLen = Math.max(0.02, length - SLIM_VECTOR_SPEC.headLength);
   grp.userData.shaft.scale.set(1, shaftLen, 1);
   grp.userData.head.position.set(0, shaftLen, 0);
   grp.userData.mat.color.setHex(colorHex);
 }
 
-function updateLinePoints(line, ptsArray) {
-  if (!line || !ptsArray || ptsArray.length < 2) {
-    if (line) line.visible = false;
-    return;
-  }
-  line.visible = true;
-  const pos = line.geometry.getAttribute('position');
-  const cap = pos.count;
-  const n = Math.min(cap, ptsArray.length);
-  for (let i = 0; i < n; i += 1) {
-    const p = ptsArray[i];
-    pos.setXYZ(i, p.x, p.y, p.z);
-  }
-  pos.needsUpdate = true;
-  line.geometry.setDrawRange(0, n);
+function createSpacecraftGroup() {
+  const grp = new THREE.Group();
+  const bus = new THREE.Mesh(
+    new THREE.BoxGeometry(0.11, 0.11, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.72, roughness: 0.28 })
+  );
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, emissive: 0x0c4a6e, emissiveIntensity: 0.35, metalness: 0.45, roughness: 0.3 });
+  const panelL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.09), panelMat);
+  panelL.position.set(-0.18, 0, 0);
+  const panelR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.09), panelMat);
+  panelR.position.set(0.18, 0, 0);
+  const dish = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055, 0.03, 12),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.25, roughness: 0.45 })
+  );
+  dish.rotation.x = Math.PI * 0.5;
+  dish.position.set(0, 0, 0.095);
+  grp.add(bus, panelL, panelR, dish);
+  grp.scale.setScalar(0.95);
+  return grp;
+}
+
+function orientProbeAlong(grp, vx, vy, vz) {
+  _vDir.set(vx, vy, vz);
+  if (_vDir.lengthSq() < 1e-8) return;
+  _vDir.normalize();
+  _vLook.copy(grp.position).add(_vDir);
+  _mTmp.lookAt(_vLook, grp.position, _vUp);
+  grp.quaternion.setFromRotationMatrix(_mTmp);
 }
 
 function createLinePool(maxPts, colorHex, dashed = false) {
@@ -237,20 +415,56 @@ function createLinePool(maxPts, colorHex, dashed = false) {
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxPts * 3), 3));
   geo.setDrawRange(0, 0);
   const mat = dashed
-    ? new THREE.LineDashedMaterial({ color: colorHex, dashSize: 0.14, gapSize: 0.10, transparent: true, opacity: 0.8 })
+    ? new THREE.LineDashedMaterial({ color: colorHex, dashSize: 0.14, gapSize: 0.10, transparent: true, opacity: 0.78 })
     : new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.92 });
   return new THREE.Line(geo, mat);
+}
+
+function updateLinePoints(line, ptsArray, isDashed = false) {
+  if (!line || !ptsArray || ptsArray.length < 2) {
+    if (line) line.visible = false;
+    return;
+  }
+  line.visible = true;
+  const pos = line.geometry.getAttribute('position');
+  const n = Math.min(pos.count, ptsArray.length);
+  for (let i = 0; i < n; i += 1) {
+    const p = ptsArray[i];
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  pos.needsUpdate = true;
+  line.geometry.setDrawRange(0, n);
+  if (isDashed && typeof line.computeLineDistances === 'function') line.computeLineDistances();
+}
+
+function buildArcPoints3D(uA, uB, radius, steps = 20) {
+  const dot = Math.max(-1, Math.min(1, uA.x * uB.x + uA.y * uB.y + uA.z * uB.z));
+  const total = Math.acos(dot);
+  if (total < 0.05) return [];
+  const sinT = Math.sin(total) || 1;
+  const out = [];
+  for (let s = 0; s <= steps; s += 1) {
+    const t = s / steps;
+    const wA = Math.sin((1 - t) * total) / sinT;
+    const wB = Math.sin(t * total) / sinT;
+    const ex = (uA.x * wA + uB.x * wB) * radius;
+    const ey = (uA.y * wA + uB.y * wB) * radius;
+    const ez = (uA.z * wA + uB.z * wB) * radius;
+    // Map ECI (X, Y, Z) -> Three.js (x, z, -y)
+    out.push({ x: ex, y: ez, z: -ey });
+  }
+  return out;
 }
 
 function ensureScene() {
   if (sceneState) return sceneState;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 120);
+  const camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 140);
   const root = new THREE.Group();
   scene.add(root);
 
   const amb = new THREE.AmbientLight(0xdbeafe, 0.72);
-  const key = new THREE.DirectionalLight(0xfff7ed, 1.9);
+  const key = new THREE.DirectionalLight(0xfff7ed, 1.85);
   key.position.set(6, 7, 5);
   const rim = new THREE.DirectionalLight(0x7dd3fc, 0.65);
   rim.position.set(-5, -2, -4);
@@ -267,39 +481,81 @@ function ensureScene() {
     vertexShader: EARTH_VERT,
     fragmentShader: EARTH_FRAG
   });
-
   const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), earthMat);
-  const body1Mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.35, metalness: 0.12 }));
-  const body2Mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.42, metalness: 0.1 }));
-  const probeMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.45, roughness: 0.25 }));
+  const atmoMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.06, 28, 18),
+    new THREE.ShaderMaterial({
+      uniforms: { uIsDark: { value: 1.0 } },
+      vertexShader: ATMO_VERT,
+      fragmentShader: ATMO_FRAG,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false
+    })
+  );
+  earthMesh.add(atmoMesh);
 
-  // Translucent reference plane (2B) & funnel / Roche surface (1B, 3A)
-  const refPlaneGeo = new THREE.CircleGeometry(1, 64);
-  refPlaneGeo.rotateX(-Math.PI * 0.5);
-  const refPlaneMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
-  const refPlane = new THREE.Mesh(refPlaneGeo, refPlaneMat);
+  const sunMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uIsDark: { value: 1.0 } },
+    vertexShader: SUN_VERT,
+    fragmentShader: SUN_FRAG
+  });
+  const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), sunMat);
+  const coronaMat = new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.BackSide });
+  const coronaMesh = new THREE.Mesh(new THREE.SphereGeometry(1.22, 24, 16), coronaMat);
+  sunMesh.add(coronaMesh);
 
-  const orbPlaneGeo = new THREE.CircleGeometry(1, 64);
-  const orbPlaneMat = new THREE.MeshStandardMaterial({ color: 0x34d399, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false });
-  const orbPlane = new THREE.Mesh(orbPlaneGeo, orbPlaneMat);
+  const body1Mat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.42, metalness: 0.08 });
+  const body2Mat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.48, metalness: 0.06, transparent: true, opacity: 1.0 });
+  const body1Mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), body1Mat);
+  const body2Mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), body2Mat);
 
-  // Translucent potential surface (used by 1B funnel & 3A Roche surface)
+  // Saturn-like tilted ring mesh (used in 3B & 4B)
+  const saturnRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.28, 2.15, 64).rotateX(-Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({ color: 0xf3deb1, transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false })
+  );
+  saturnRing.rotation.z = 0.32;
+
+  const probeMesh = createSpacecraftGroup();
+
+  // Translucent reference plane (2B) & tilted orbital plane (2B)
+  const refPlane = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 64).rotateX(-Math.PI * 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false })
+  );
+  const orbPlane = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 64),
+    new THREE.MeshStandardMaterial({ color: 0x34d399, transparent: true, opacity: 0.11, side: THREE.DoubleSide, depthWrite: false })
+  );
+
+  // Pre-allocated translucent potential surface (1B funnel & 3A Roche surface) — ZERO per-frame allocation!
   const surfGeo = new THREE.PlaneGeometry(5.6, 5.6, 36, 36);
   surfGeo.rotateX(-Math.PI * 0.5);
-  const surfMat = new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    wireframe: false,
+  const surfColorArr = new Float32Array(surfGeo.getAttribute('position').count * 3);
+  surfGeo.setAttribute('color', new THREE.BufferAttribute(surfColorArr, 3));
+  const surfMesh = new THREE.Mesh(surfGeo, new THREE.MeshStandardMaterial({
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.44,
     side: THREE.DoubleSide,
     depthWrite: false,
     vertexColors: true,
-    roughness: 0.55
-  });
-  const surfMesh = new THREE.Mesh(surfGeo, surfMat);
+    roughness: 0.52
+  }));
   surfMesh.renderOrder = 1;
 
-  // Translucent Hill sphere (3A) & Roche arcs (3B)
+  // Mode 1B energy plane disk & Earth barrier cylinder
+  const energyDisk = new THREE.Mesh(
+    new THREE.CircleGeometry(2.6, 64).rotateX(-Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+  );
+  const earthBarrier = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 2.2, 32, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+  );
+
+  // Hill sphere (3A), Roche rings (3B) & GEO dashed reference ring (4A)
   const hillMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1, 24, 16),
     new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })
@@ -308,30 +564,44 @@ function ensureScene() {
 
   const rocheRingFluid = new THREE.Mesh(
     new THREE.RingGeometry(0.985, 1.015, 64).rotateX(-Math.PI * 0.5),
-    new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false })
   );
   const rocheRingRigid = new THREE.Mesh(
     new THREE.RingGeometry(0.985, 1.015, 64).rotateX(-Math.PI * 0.5),
-    new THREE.MeshBasicMaterial({ color: 0xfb7185, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0xfb7185, side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false })
   );
 
-  // Ring disruption particle stream (3B) & Trojan swarm (3A)
-  const ptCap = 120;
+  // Circular glowing particle pool (3B ring debris & 3A Trojans)
+  const ptCap = 140;
   const ptGeo = new THREE.BufferGeometry();
   ptGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ptCap * 3), 3));
   ptGeo.setDrawRange(0, 0);
-  const ptMat = new THREE.PointsMaterial({ color: 0xfde047, size: 0.11, transparent: true, opacity: 0.88, depthWrite: false, blending: THREE.NormalBlending });
+  const ptMat = new THREE.PointsMaterial({
+    color: 0xfde047,
+    size: 0.14,
+    map: getGlowDotTexture() || null,
+    alphaTest: 0.02,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.NormalBlending
+  });
   const particles = new THREE.Points(ptGeo, ptMat);
 
-  // Lines
+  // Pooled line objects (every one actively used!)
   const lineMain = createLinePool(260, 0x38bdf8);
   const lineAux1 = createLinePool(220, 0xfbbf24);
-  const lineAux2 = createLinePool(220, 0x34d399);
-  const lineRef = createLinePool(64, 0xa78bfa);
+  const lineAux2 = createLinePool(220, 0x34d399, true);
+  const lineRef = createLinePool(120, 0xa78bfa);
+  const lineArcO = createLinePool(32, 0xfbbf24);
+  const lineArcI = createLinePool(32, 0xa78bfa);
+  const lineArcW = createLinePool(32, 0x34d399);
+  const lineArcNu = createLinePool(32, 0xfb7185);
+  const lineAsym = createLinePool(8, 0x94a3b8, true);
 
-  // Lagrange / Node markers (pool of 5)
+  // Lagrange / Node markers (pool of 6)
   const markers = [];
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), new THREE.MeshStandardMaterial({ color: 0x34d399, roughness: 0.35 }));
     m.visible = false;
     root.add(m);
@@ -356,18 +626,23 @@ function ensureScene() {
   );
 
   root.add(
-    earthMesh, body1Mesh, body2Mesh, probeMesh,
-    refPlane, orbPlane, surfMesh, hillMesh,
+    earthMesh, sunMesh, body1Mesh, body2Mesh, saturnRing, probeMesh,
+    refPlane, orbPlane, surfMesh, energyDisk, earthBarrier, hillMesh,
     rocheRingFluid, rocheRingRigid, particles,
-    lineMain, lineAux1, lineAux2, lineRef, cross
+    lineMain, lineAux1, lineAux2, lineRef,
+    lineArcO, lineArcI, lineArcW, lineArcNu, lineAsym,
+    cross
   );
 
   sceneState = {
-    scene, camera, root, earthMesh, earthMat, earthTextures: null,
-    body1Mesh, body2Mesh, probeMesh,
-    refPlane, orbPlane, surfMesh, hillMesh,
-    rocheRingFluid, rocheRingRigid, particles, ptMat,
+    scene, camera, root, earthMesh, earthMat, atmoMesh, earthTextures: null,
+    sunMesh, sunMat, coronaMesh,
+    body1Mesh, body1Mat, body2Mesh, body2Mat, saturnRing, probeMesh,
+    refPlane, orbPlane, surfMesh, surfColorArr, surfCacheKey: '',
+    energyDisk, earthBarrier, hillMesh,
+    rocheRingFluid, rocheRingRigid, particles, ptMat, lastIsDark: null,
     lineMain, lineAux1, lineAux2, lineRef,
+    lineArcO, lineArcI, lineArcW, lineArcNu, lineAsym,
     markers, arrows, cross
   };
   return sceneState;
@@ -375,12 +650,21 @@ function ensureScene() {
 
 function hideAll(s) {
   s.earthMesh.visible = false;
+  s.sunMesh.visible = false;
   s.body1Mesh.visible = false;
   s.body2Mesh.visible = false;
+  s.body2Mat.opacity = 1.0;
+  s.body1Mat.map = null;
+  s.body2Mat.map = null;
+  s.saturnRing.visible = false;
   s.probeMesh.visible = false;
+  s.probeMesh.rotation.set(0, 0, 0);
   s.refPlane.visible = false;
   s.orbPlane.visible = false;
   s.surfMesh.visible = false;
+  s.surfMesh.rotation.set(0, 0, 0); // P0 fix: never leak 3A inertial rotation into 1B
+  s.energyDisk.visible = false;
+  s.earthBarrier.visible = false;
   s.hillMesh.visible = false;
   s.rocheRingFluid.visible = false;
   s.rocheRingRigid.visible = false;
@@ -389,6 +673,11 @@ function hideAll(s) {
   s.lineAux1.visible = false;
   s.lineAux2.visible = false;
   s.lineRef.visible = false;
+  s.lineArcO.visible = false;
+  s.lineArcI.visible = false;
+  s.lineArcW.visible = false;
+  s.lineArcNu.visible = false;
+  s.lineAsym.visible = false;
   s.cross.visible = false;
   s.markers.forEach((m) => { m.visible = false; });
   s.arrows.forEach((a) => { a.visible = false; });
@@ -399,27 +688,29 @@ function drawProjectedLabels(ctx, labels, w, h, state, isDark) {
   const c = getCleanLabelColors(isDark);
   const avoid = state._hudAvoidRects || [];
   const measured = labels.map((it) => {
-    const m = measureCleanLabel(ctx, it.text, { fontSize: it.fontSize || 12, fontWeight: it.fontWeight || 600 });
+    const m = measureCleanLabel(ctx, it.text, { fontSize: it.fontSize || 11.5, weight: String(it.fontWeight || 600) });
     return {
       ...it,
+      sx: it.x,
+      sy: it.y,
       w: m.w,
       h: m.h,
       color: it.color || (it.tier === 'secondary' ? c.secondary : c.primary),
-      font: `${it.fontWeight || 600} ${it.fontSize || 12}px ${FONT_FAMILY}`
+      opts: { align: 'center' }
     };
   });
-  const outside = filterLabelsOutsideRects(measured, avoid);
-  const safe = labelCollisionGuard(outside, {
-    bounds: { x: 10, y: 58, w: Math.max(120, w - 20), h: Math.max(120, h - 122) },
-    avoidRects: avoid
+  const labelBounds = { minX: 12, maxX: Math.max(132, w - 12), minY: 60, maxY: Math.max(132, h - 66) };
+  const safe = labelCollisionGuard(measured, labelBounds, {
+    minGap: 4,
+    avoidRects: avoid,
+    dropSecondaryOnOverlap: true
   });
-  const labelBounds = { minX: 12, maxX: Math.max(132, w - 12), minY: 62, maxY: Math.max(132, h - 68) };
   for (const lb of safe) {
-    drawCleanLabel(ctx, lb.text, lb.x, lb.y, labelBounds, {
+    drawCleanLabel(ctx, lb.text, lb.sx, lb.sy, labelBounds, {
       isDark,
       color: lb.color,
       haloColor: isDark ? '#050b1ad9' : '#f8fafce6',
-      fontSize: lb.fontSize || 12,
+      fontSize: lb.fontSize || 11.5,
       weight: lb.fontWeight || 600,
       family: FONT_FAMILY,
       align: 'center'
@@ -427,8 +718,8 @@ function drawProjectedLabels(ctx, labels, w, h, state, isDark) {
     recordCmOverlayRect({
       kind: 'label',
       text: lb.text,
-      x: lb.x - lb.w * 0.5,
-      y: lb.y - lb.h * 0.5,
+      x: lb.sx - lb.w * 0.5,
+      y: lb.sy - lb.h * 0.5,
       w: lb.w,
       h: lb.h,
       priority: lb.priority ?? 1
@@ -437,7 +728,6 @@ function drawProjectedLabels(ctx, labels, w, h, state, isDark) {
 }
 
 export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
-  ensureHooks();
   const renderer = getSharedWebGLRenderer();
   if (!renderer) return { fellBack: true };
 
@@ -448,13 +738,15 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
 
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   setSharedRendererSize(w, h, dpr);
-  s.camera.aspect = w / Math.max(1, h);
+  const aspect = w / Math.max(1, h);
+  s.camera.aspect = aspect;
   s.camera.updateProjectionMatrix();
 
   const yaw = (cam.yawDeg ?? 28) * DEG2RAD;
   const pitch = (cam.pitchDeg ?? 32) * DEG2RAD;
   const zoom = Math.max(0.55, Math.min(3.5, cam.zoom ?? 1.0));
-  const dist = 7.4 / zoom;
+  const aspectFactor = aspect < 0.85 ? 1.32 : aspect < 1.15 ? 1.12 : 1.0;
+  const dist = (7.4 / zoom) * aspectFactor;
   s.camera.position.set(
     dist * Math.cos(pitch) * Math.sin(yaw),
     dist * Math.sin(pitch),
@@ -463,8 +755,14 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
   s.camera.lookAt(0, 0, 0);
 
   s.earthMat.uniforms.uIsDark.value = isDark ? 1.0 : 0.0;
-  s.ptMat.blending = isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
-  s.ptMat.needsUpdate = true;
+  s.atmoMesh.material.uniforms.uIsDark.value = isDark ? 1.0 : 0.0;
+  s.sunMat.uniforms.uIsDark.value = isDark ? 1.0 : 0.0;
+  s.sunMat.uniforms.uTime.value = (state.orbPhaseRad || 0) * 0.6 + (state.cr3bpPhaseRad || 0) * 0.5;
+  if (s.lastIsDark !== isDark) {
+    s.ptMat.blending = isDark ? THREE.AdditiveBlending : THREE.NormalBlending;
+    s.ptMat.needsUpdate = true;
+    s.lastIsDark = isDark;
+  }
 
   const sub = getActiveParamSubview(state);
   const rawLabels = [];
@@ -472,28 +770,30 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
 
   if (sub === '1A') {
     const conic = solveConicFromLaunch({ r0Re: state.r0Re, eta: state.eta, gammaDeg: state.gammaDeg });
-    const { points } = sampleConicTrajectory(conic, { steps: 180, maxRe: 5.5 });
+    const { points } = sampleConicTrajectory(conic, { steps: 180, maxRe: 6.2 });
     const maxExt = conic.isBound && Number.isFinite(conic.rApoRe) ? Math.max(2.6, Math.min(4.8, conic.rApoRe * 1.1)) : 4.2;
-    const sc = 2.6 / maxExt;
+    const sc = 2.55 / maxExt;
     s.earthMesh.visible = true;
     s.earthMesh.scale.setScalar(sc);
     s.earthMesh.position.set(0, 0, 0);
     s.earthMesh.rotation.set(0, state.orbPhaseRad * 0.15, 0);
+    s.earthMat.uniforms.uSunDir.value.set(Math.cos(state.orbPhaseRad * 0.05), 0.32, Math.sin(state.orbPhaseRad * 0.05)).normalize();
 
     const pts3 = points.map((p) => ({ x: p.xRe * sc, y: p.yRe * sc, z: 0 }));
     s.lineMain.material.color.setHex(conic.regime === 'hyperbolic' ? 0xfb7185 : conic.regime === 'parabolic' ? 0xfbbf24 : conic.regime === 'suborbital-impact' ? 0xf97316 : 0x38bdf8);
     updateLinePoints(s.lineMain, pts3);
 
-    const idx = Math.min(pts3.length - 1, Math.floor(((state.orbPhaseRad / (Math.PI * 2)) % 1 + 1) % 1 * (pts3.length - 1)));
-    const cur = points[idx] || points[0];
-    const cp = pts3[idx] || pts3[0];
-    if (cp && cur) {
+    const frac = ((state.orbPhaseRad / (Math.PI * 2)) % 1 + 1) % 1;
+    const paced = evaluateConicAtPhaseFrac(conic, points, frac);
+    const cur = paced?.point || points[0];
+    if (cur) {
       s.probeMesh.visible = true;
-      s.probeMesh.position.set(cp.x, cp.y, cp.z);
+      s.probeMesh.position.set(cur.xRe * sc, cur.yRe * sc, 0);
+      orientProbeAlong(s.probeMesh, cur.vxUnit, cur.vyUnit, 0);
       if (state.layers?.showVectors) {
-        setSlimArrow(s.arrows[0], [cp.x, cp.y, 0], [cur.vxUnit, cur.vyUnit, 0], 0.95, 0x34d399);
-        const rn = Math.hypot(cp.x, cp.y) || 1;
-        setSlimArrow(s.arrows[1], [cp.x, cp.y, 0], [-cp.x / rn, -cp.y / rn, 0], 0.65, 0xfb7185);
+        setSlimArrow(s.arrows[0], cur.xRe * sc, cur.yRe * sc, 0, cur.vxUnit, cur.vyUnit, 0, 0.92, 0x34d399);
+        const rn = Math.hypot(cur.xRe, cur.yRe) || 1;
+        setSlimArrow(s.arrows[1], cur.xRe * sc, cur.yRe * sc, 0, -cur.xRe / rn, -cur.yRe / rn, 0, 0.65, 0xfb7185);
       }
     }
     rawLabels.push({ pos: [0, -sc - 0.35, 0], text: 'โลก' });
@@ -502,52 +802,95 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
     const conic = solveConicFromLaunch({ r0Re: state.r0Re, eta: state.eta, gammaDeg: state.gammaDeg });
     const osc = computeRadialOscillationAtPhase(conic, state.orbPhaseRad);
     s.surfMesh.visible = true;
-    const posAttr = s.surfMesh.geometry.getAttribute('position');
-    const colArr = new Float32Array(posAttr.count * 3);
-    for (let i = 0; i < posAttr.count; i += 1) {
-      const vx = posAttr.getX(i);
-      const vz = posAttr.getZ(i);
-      const r = Math.max(0.55, Math.hypot(vx, vz));
-      const y = Math.max(-1.65, Math.min(1.1, -1.6 / r + 0.55 / (r * r)));
-      posAttr.setY(i, y);
-      const t = Math.max(0, Math.min(1, (y + 1.4) / 2.2));
-      colArr[i * 3] = 0.08 + t * 0.16;
-      colArr[i * 3 + 1] = 0.42 + t * 0.34;
-      colArr[i * 3 + 2] = 0.72 + t * 0.22;
+    const cacheKey = `1B:${conic.hKm2S.toFixed(0)}`;
+    const unitPerRe = 0.55;
+    const mapUtoY = (uKm2S2) => Math.max(-1.65, Math.min(1.05, uKm2S2 * 0.022));
+    if (s.surfCacheKey !== cacheKey) {
+      const posAttr = s.surfMesh.geometry.getAttribute('position');
+      const colAttr = s.surfMesh.geometry.getAttribute('color');
+      const colArr = s.surfColorArr;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        const vx = posAttr.getX(i);
+        const vz = posAttr.getZ(i);
+        const rRe = Math.max(0.55, Math.hypot(vx, vz) / unitPerRe);
+        const u = solveEffectivePotential({ rRe, hKm2S: conic.hKm2S }).uEffKm2S2;
+        const y = mapUtoY(u);
+        posAttr.setY(i, y);
+        const t = Math.max(0, Math.min(1, (y + 1.5) / 2.4));
+        colArr[i * 3] = 0.08 + t * 0.16;
+        colArr[i * 3 + 1] = 0.42 + t * 0.34;
+        colArr[i * 3 + 2] = 0.72 + t * 0.22;
+      }
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      s.surfMesh.geometry.computeVertexNormals();
+      s.surfCacheKey = cacheKey;
     }
-    posAttr.needsUpdate = true;
-    s.surfMesh.geometry.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-    s.surfMesh.geometry.computeVertexNormals();
 
-    const rVis = Math.max(0.7, Math.min(2.4, osc.rRe * 0.58));
-    const yVis = Math.max(-1.55, Math.min(0.95, -1.6 / rVis + 0.55 / (rVis * rVis)));
+    // Horizontal energy plane disk at ε & r=1 RE Earth barrier
+    const eY = mapUtoY(conic.specEnergyKm2S2);
+    s.energyDisk.visible = true;
+    s.energyDisk.position.set(0, eY, 0);
+    s.energyDisk.material.color.setHex(conic.isClosedBoundOrbit ? 0x34d399 : 0xfb7185);
+    s.earthBarrier.visible = true;
+    s.earthBarrier.scale.set(unitPerRe / 0.55, 1, unitPerRe / 0.55);
+
+    const rVis = Math.max(0.55, Math.min(2.6, osc.rRe * unitPerRe));
+    const yVis = mapUtoY(osc.uEffKm2S2);
     s.probeMesh.visible = true;
-    s.probeMesh.position.set(rVis * Math.cos(state.orbPhaseRad), yVis + 0.09, rVis * Math.sin(state.orbPhaseRad));
-    rawLabels.push({ pos: [0, -1.3, 0], text: 'หลุมศักย์ยังผล Ueff' });
-    postDrawInset = () => drawVirialInset(ctx, w, h, conic, isDark);
+    s.probeMesh.position.set(rVis * Math.cos(state.orbPhaseRad), yVis + 0.08, rVis * Math.sin(state.orbPhaseRad));
+    // Turning rings at rp, ra
+    if (conic.isClosedBoundOrbit && Number.isFinite(conic.rApoRe)) {
+      const rpVis = Math.min(2.6, conic.rPeriRe * unitPerRe);
+      const raVis = Math.min(2.6, conic.rApoRe * unitPerRe);
+      s.rocheRingRigid.visible = true;
+      s.rocheRingRigid.position.set(0, eY + 0.01, 0);
+      s.rocheRingRigid.scale.setScalar(rpVis);
+      s.rocheRingFluid.visible = true;
+      s.rocheRingFluid.position.set(0, eY + 0.01, 0);
+      s.rocheRingFluid.scale.setScalar(raVis);
+    }
+    rawLabels.push({ pos: [0, -1.35, 0], text: 'หลุมศักย์ยังผล Ueff' });
+    postDrawInset = () => drawVirialInset(ctx, w, h, conic, isDark, osc);
   } else if (sub === '2A') {
     const pr = TWO_BODY_PRESETS[state.twoBodyPresetId] || TWO_BODY_PRESETS['pluto-charon'];
-    const tb = solveTwoBodySystem({ m1Solar: 1.0, m2Solar: state.massRatioQ, aAu: 2.0, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
-    const sc = 1.65 / Math.max(0.8, tb.a2Au * (1 + tb.e));
+    const tb = solveTwoBodySystem({ presetId: state.twoBodyPresetId, q: state.massRatioQ, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
+    const a2Norm = 1 / (1 + tb.q);
+    const a1Norm = tb.q / (1 + tb.q);
+    const sc = 1.65 / Math.max(0.65, a2Norm * (1 + tb.e));
     s.cross.visible = true;
-    s.body1Mesh.visible = true;
+
+    const r1s = state.trueScale ? Math.max(0.06, tb.primaryRadiusFrac * sc) : 0.34;
+    const r2s = state.trueScale ? Math.max(0.04, r1s * Math.min(0.6, Math.cbrt(tb.q))) : 0.20 + 0.14 * Math.min(1, tb.q);
+    const isStar1 = pr.unitSystem === 'binary-star';
+    if (isStar1) {
+      s.sunMesh.visible = true;
+      s.sunMesh.scale.setScalar(r1s);
+      s.sunMesh.position.set(tb.r1Norm.x * sc, 0, tb.r1Norm.y * sc);
+    } else if (pr.id === 'earth-moon') {
+      s.earthMesh.visible = true;
+      s.earthMesh.scale.setScalar(r1s);
+      s.earthMesh.position.set(tb.r1Norm.x * sc, 0, tb.r1Norm.y * sc);
+    } else {
+      s.body1Mesh.visible = true;
+      s.body1Mat.color.set(pr.primaryColor);
+      s.body1Mesh.scale.setScalar(r1s);
+      s.body1Mesh.position.set(tb.r1Norm.x * sc, 0, tb.r1Norm.y * sc);
+    }
     s.body2Mesh.visible = true;
-    s.body1Mesh.material.color.set(pr.primaryColor);
-    s.body2Mesh.material.color.set(pr.secondaryColor);
-    const r1s = state.trueScale ? 0.11 : 0.36;
-    const r2s = state.trueScale ? 0.07 : 0.22 + 0.14 * Math.min(1, tb.q);
-    s.body1Mesh.scale.setScalar(r1s);
+    const moonTex = getProceduralPlanetTexture('moon');
+    if (s.body2Mat.map !== moonTex) { s.body2Mat.map = moonTex; s.body2Mat.needsUpdate = true; }
+    s.body2Mat.color.set(pr.secondaryColor);
     s.body2Mesh.scale.setScalar(r2s);
-    s.body1Mesh.position.set(tb.r1.x * sc, 0, tb.r1.y * sc);
-    s.body2Mesh.position.set(tb.r2.x * sc, 0, tb.r2.y * sc);
+    s.body2Mesh.position.set(tb.r2Norm.x * sc, 0, tb.r2Norm.y * sc);
 
     const orb1 = []; const orb2 = [];
     for (let i = 0; i <= 96; i += 1) {
       const nu = (i / 96) * Math.PI * 2;
-      const p1 = tb.a1Au * (1 - tb.e * tb.e);
+      const p1 = a1Norm * (1 - tb.e * tb.e);
       const r1 = p1 / (1 + tb.e * Math.cos(nu));
       orb1.push({ x: -r1 * Math.cos(nu) * sc, y: 0, z: -r1 * Math.sin(nu) * sc });
-      const p2 = tb.a2Au * (1 - tb.e * tb.e);
+      const p2 = a2Norm * (1 - tb.e * tb.e);
       const r2 = p2 / (1 + tb.e * Math.cos(nu));
       orb2.push({ x: r2 * Math.cos(nu) * sc, y: 0, z: r2 * Math.sin(nu) * sc });
     }
@@ -555,21 +898,29 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
     s.lineMain.material.color.set(pr.secondaryColor);
     updateLinePoints(s.lineAux1, orb1);
     updateLinePoints(s.lineMain, orb2);
-    updateLinePoints(s.lineRef, [{ x: tb.r1.x * sc, y: 0, z: tb.r1.y * sc }, { x: tb.r2.x * sc, y: 0, z: tb.r2.y * sc }]);
+    updateLinePoints(s.lineRef, [{ x: tb.r1Norm.x * sc, y: 0, z: tb.r1Norm.y * sc }, { x: tb.r2Norm.x * sc, y: 0, z: tb.r2Norm.y * sc }]);
 
     rawLabels.push({ pos: [0, 0.35, 0], text: 'จุดศูนย์กลางมวล', color: isDark ? '#fbbf24' : '#b45309' });
-    rawLabels.push({ pos: [tb.r1.x * sc, r1s + 0.25, tb.r1.y * sc], text: pr.m1Label });
-    rawLabels.push({ pos: [tb.r2.x * sc, r2s + 0.25, tb.r2.y * sc], text: pr.m2Label });
+    rawLabels.push({ pos: [tb.r1Norm.x * sc, r1s + 0.25, tb.r1Norm.y * sc], text: `${pr.m1Label} (${tb.v1Kms.toFixed(2)} km/s)` });
+    rawLabels.push({ pos: [tb.r2Norm.x * sc, r2s + 0.25, tb.r2Norm.y * sc], text: `${pr.m2Label} (${tb.v2Kms.toFixed(2)} km/s)` });
   } else if (sub === '2B') {
     const params = { aAu: state.elemA, e: state.elemE, iDeg: state.elemIncDeg, omegaBigDeg: state.elemRaanDeg, omegaSmallDeg: state.elemArgpDeg, nuDeg: state.elemNuDeg };
     const el = solveOrbitalElements3D(params);
     const sc = 2.0 / Math.max(1.8, el.aAu * (1 + el.e));
     s.refPlane.visible = true;
     s.refPlane.scale.setScalar(el.aAu * 1.15 * sc);
-    s.body1Mesh.visible = true;
-    s.body1Mesh.material.color.setHex(0xfde047);
-    s.body1Mesh.scale.setScalar(0.24);
-    s.body1Mesh.position.set(0, 0, 0);
+
+    // Orient tilted orbital plane disk with active normal vector ĥ
+    s.orbPlane.visible = true;
+    s.orbPlane.scale.setScalar(el.aAu * sc);
+    _vNorm.set(el.normalVec.x, el.normalVec.z, -el.normalVec.y).normalize();
+    _qTmp.setFromUnitVectors(_vA.set(0, 0, 1), _vNorm);
+    s.orbPlane.quaternion.copy(_qTmp);
+    s.orbPlane.position.set(0, 0, 0);
+
+    s.sunMesh.visible = true;
+    s.sunMesh.scale.setScalar(0.24);
+    s.sunMesh.position.set(0, 0, 0);
 
     const pts3 = sampleOrbitalEllipse3D(params, 128).map((p) => ({ x: p.x * sc, y: p.z * sc, z: -p.y * sc }));
     s.lineMain.material.color.setHex(el.motionType === 'retrograde' ? 0xfb7185 : 0x38bdf8);
@@ -578,6 +929,29 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
       { x: el.ascNode.x * sc, y: el.ascNode.z * sc, z: -el.ascNode.y * sc },
       { x: el.descNode.x * sc, y: el.descNode.z * sc, z: -el.descNode.y * sc }
     ]);
+    // +X vernal equinox ray
+    updateLinePoints(s.lineAux1, [{ x: 0, y: 0, z: 0 }, { x: el.aAu * 1.15 * sc, y: 0, z: 0 }]);
+
+    // Angle arcs for Ω, i, ω, ν
+    const arcR = el.aAu * 0.44 * sc;
+    const normU = (v) => { const m = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / m, y: v.y / m, z: v.z / m }; };
+    const periU = normU(el.periVec);
+    const rU = normU(el.rVec);
+    const arcO = buildArcPoints3D({ x: 1, y: 0, z: 0 }, el.nodeLineDir, arcR);
+    const arcI = buildArcPoints3D({ x: 0, y: 0, z: 1 }, el.normalVec, arcR * 0.92);
+    const arcW = buildArcPoints3D(el.nodeLineDir, periU, arcR * 1.12);
+    const arcNu = buildArcPoints3D(periU, rU, arcR * 0.72);
+    updateLinePoints(s.lineArcO, arcO);
+    updateLinePoints(s.lineArcI, arcI);
+    updateLinePoints(s.lineArcW, arcW);
+    updateLinePoints(s.lineArcNu, arcNu);
+    if (arcO.length > 10) { const m = arcO[10]; rawLabels.push({ pos: [m.x, m.y + 0.14, m.z], text: `Ω=${el.omegaBigDeg.toFixed(0)}°`, color: isDark ? '#fbbf24' : '#b45309', fontSize: 10.5 }); }
+    if (arcI.length > 10) { const m = arcI[10]; rawLabels.push({ pos: [m.x, m.y + 0.16, m.z], text: `i=${el.iDeg.toFixed(0)}°`, color: isDark ? '#c4b5fd' : '#6d28d9', fontSize: 10.5 }); }
+    if (arcW.length > 10) { const m = arcW[10]; rawLabels.push({ pos: [m.x, m.y + 0.14, m.z], text: `ω=${el.omegaSmallDeg.toFixed(0)}°`, color: isDark ? '#6ee7b7' : '#047857', fontSize: 10.5 }); }
+    if (arcNu.length > 10) { const m = arcNu[10]; rawLabels.push({ pos: [m.x, m.y - 0.14, m.z], text: `ν=${el.nuDeg.toFixed(0)}°`, color: isDark ? '#fb7185' : '#be123c', fontSize: 10.5 }); }
+
+    // ĥ normal arrow
+    setSlimArrow(s.arrows[0], 0, 0, 0, el.normalVec.x, el.normalVec.z, -el.normalVec.y, 1.35, 0xa78bfa);
 
     s.probeMesh.visible = true;
     s.probeMesh.position.set(el.rVec.x * sc, el.rVec.z * sc, -el.rVec.y * sc);
@@ -587,7 +961,12 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
     s.markers[1].visible = true;
     s.markers[1].material.color.setHex(0x94a3b8);
     s.markers[1].position.set(el.descNode.x * sc, el.descNode.z * sc, -el.descNode.y * sc);
+    s.markers[2].visible = true;
+    s.markers[2].material.color.setHex(0x34d399);
+    s.markers[2].position.set(el.periVec.x * sc, el.periVec.z * sc, -el.periVec.y * sc);
 
+    rawLabels.push({ pos: [el.aAu * 1.15 * sc, 0.2, 0], text: '+X (ϒ)', color: isDark ? '#fbbf24' : '#b45309' });
+    rawLabels.push({ pos: [el.normalVec.x * 1.55, el.normalVec.z * 1.55 + 0.28, -el.normalVec.y * 1.55], text: 'ĥ', color: isDark ? '#c4b5fd' : '#6d28d9' });
     rawLabels.push({ pos: [el.ascNode.x * sc, 0.25, -el.ascNode.y * sc], text: 'โหนดขึ้น', color: isDark ? '#6ee7b7' : '#047857' });
     rawLabels.push({ pos: [el.rVec.x * sc, el.rVec.z * sc + 0.3, -el.rVec.y * sc], text: el.motionLabelTh });
   } else if (sub === '3A') {
@@ -600,39 +979,67 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
 
     s.surfMesh.visible = Boolean(state.layers?.showContours);
     if (s.surfMesh.visible) {
-      const posAttr = s.surfMesh.geometry.getAttribute('position');
-      const colArr = new Float32Array(posAttr.count * 3);
-      for (let i = 0; i < posAttr.count; i += 1) {
-        const vx = posAttr.getX(i);
-        const vz = posAttr.getZ(i);
-        const phi = cr3bpPotential(vx / sc, vz / sc, lg.mu);
-        const y = Math.max(-1.4, Math.min(0.6, (phi + 1.8) * 0.65));
-        posAttr.setY(i, y);
-        const t = Math.max(0, Math.min(1, (y + 1.3) / 1.8));
-        colArr[i * 3] = 0.08 + t * 0.22;
-        colArr[i * 3 + 1] = 0.38 + t * 0.38;
-        colArr[i * 3 + 2] = 0.68 + t * 0.25;
+      const cacheKey = `3A:${lg.mu.toFixed(4)}`;
+      if (s.surfCacheKey !== cacheKey) {
+        const posAttr = s.surfMesh.geometry.getAttribute('position');
+        const colAttr = s.surfMesh.geometry.getAttribute('color');
+        const colArr = s.surfColorArr;
+        for (let i = 0; i < posAttr.count; i += 1) {
+          const vx = posAttr.getX(i);
+          const vz = posAttr.getZ(i);
+          const phi = cr3bpPotential(vx / sc, vz / sc, lg.mu);
+          const y = Math.max(-1.4, Math.min(0.6, (phi + 1.8) * 0.65));
+          posAttr.setY(i, y);
+          const t = Math.max(0, Math.min(1, (y + 1.3) / 1.8));
+          colArr[i * 3] = 0.08 + t * 0.22;
+          colArr[i * 3 + 1] = 0.38 + t * 0.38;
+          colArr[i * 3 + 2] = 0.68 + t * 0.25;
+        }
+        posAttr.needsUpdate = true;
+        colAttr.needsUpdate = true;
+        s.surfMesh.geometry.computeVertexNormals();
+        s.surfCacheKey = cacheKey;
       }
-      posAttr.needsUpdate = true;
-      s.surfMesh.geometry.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-      s.surfMesh.geometry.computeVertexNormals();
+      // P0 FIX: rotate equipotential surface identically with primaries in inertial frame!
+      s.surfMesh.rotation.y = -rot;
     }
 
     const [m1x, m1z] = xf(lg.m1Pos.x, lg.m1Pos.y);
     const [m2x, m2z] = xf(lg.m2Pos.x, lg.m2Pos.y);
-    s.body1Mesh.visible = true;
-    s.body1Mesh.material.color.setHex(0xfde047);
-    s.body1Mesh.scale.setScalar(0.32);
-    s.body1Mesh.position.set(m1x, 0.05, m1z);
+    s.sunMesh.visible = true;
+    s.sunMesh.scale.setScalar(0.32);
+    s.sunMesh.position.set(m1x, 0.05, m1z);
 
     s.body2Mesh.visible = true;
-    s.body2Mesh.material.color.setHex(0x38bdf8);
+    s.body2Mat.color.setHex(0x38bdf8);
     s.body2Mesh.scale.setScalar(0.18);
     s.body2Mesh.position.set(m2x, 0.05, m2z);
 
     s.hillMesh.visible = true;
     s.hillMesh.scale.setScalar(Math.max(0.24, lg.hillRadius * sc));
     s.hillMesh.position.set(m2x, 0.05, m2z);
+
+    // 3D JWST Halo orbit around L2 & Trojan swarms at L4/L5 (strict 3D = 2D parity!)
+    const halo3 = lg.haloL2Path.map((p) => {
+      const [hx, hz] = xf(p.x, p.y);
+      return { x: hx, y: 0.14 + (p.z || 0) * sc * 0.6, z: hz };
+    });
+    s.lineAux1.material.color.setHex(0xfbbf24);
+    updateLinePoints(s.lineAux1, halo3);
+
+    s.particles.visible = true;
+    s.ptMat.color.setHex(lg.isL45Stable ? 0x34d399 : 0xfb7185);
+    const pPos = s.particles.geometry.getAttribute('position');
+    let pCount = 0;
+    for (const path of [lg.trojanL4Path, lg.trojanL5Path]) {
+      for (let i = 0; i < path.length && pCount < pPos.count; i += 2) {
+        const [tx, tz] = xf(path[i].x, path[i].y);
+        pPos.setXYZ(pCount, tx, 0.14 + Math.sin(i * 1.9) * 0.04, tz);
+        pCount += 1;
+      }
+    }
+    pPos.needsUpdate = true;
+    s.particles.geometry.setDrawRange(0, pCount);
 
     lg.points.forEach((pt, idx) => {
       const [px, pz] = xf(pt.x, pt.y);
@@ -646,23 +1053,34 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
     rawLabels.push({ pos: [m2x, 0.42, m2z], text: pr.m2Label });
   } else if (sub === '3B') {
     const rc = solveRocheLimit({ rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
+    const unitR = 0.78;
+    // Lock primary radius strictly to 1.0 * unitR (0% scale mismatch!)
     s.body1Mesh.visible = true;
-    s.body1Mesh.material.color.setHex(0xd97706);
-    s.body1Mesh.scale.setScalar(0.75);
+    const satTex = getProceduralPlanetTexture('saturn');
+    if (s.body1Mat.map !== satTex) { s.body1Mat.map = satTex; s.body1Mat.needsUpdate = true; }
+    s.body1Mat.color.setHex(0xffffff);
+    s.body1Mesh.scale.setScalar(unitR);
     s.body1Mesh.position.set(-1.35, 0, 0);
+
+    s.saturnRing.visible = true;
+    s.saturnRing.scale.setScalar(unitR * 0.92);
+    s.saturnRing.position.set(-1.35, 0, 0);
 
     s.rocheRingRigid.visible = true;
     s.rocheRingRigid.position.set(-1.35, 0.01, 0);
-    s.rocheRingRigid.scale.setScalar(rc.dRigidRp * 0.85);
+    s.rocheRingRigid.scale.setScalar(rc.dRigidRp * unitR);
 
     s.rocheRingFluid.visible = true;
     s.rocheRingFluid.position.set(-1.35, 0.02, 0);
-    s.rocheRingFluid.scale.setScalar(rc.dFluidRp * 0.85);
+    s.rocheRingFluid.scale.setScalar(rc.dFluidRp * unitR);
 
-    const mx = -1.35 + rc.distanceRp * 0.85;
+    const mx = -1.35 + rc.distanceRp * unitR;
     s.body2Mesh.visible = true;
-    s.body2Mesh.material.color.setHex(rc.bodyType === 'fluid' ? 0x38bdf8 : 0xcbd5e1);
-    const baseR = 0.24;
+    const moonTex3B = getProceduralPlanetTexture('moon');
+    if (s.body2Mat.map !== moonTex3B) { s.body2Mat.map = moonTex3B; s.body2Mat.needsUpdate = true; }
+    s.body2Mat.color.setHex(rc.bodyType === 'fluid' ? 0x38bdf8 : 0xcbd5e1);
+    s.body2Mat.opacity = Math.max(0.28, 1 - rc.ringSpread * 0.7);
+    const baseR = state.trueScale ? unitR * 0.14 : 0.24;
     s.body2Mesh.scale.set(baseR * rc.stretchRatio, baseR / Math.sqrt(rc.stretchRatio), baseR / Math.sqrt(rc.stretchRatio));
     s.body2Mesh.position.set(mx, 0, 0);
 
@@ -670,9 +1088,9 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
       rc.tidalVectors.forEach((v, idx) => {
         setSlimArrow(
           s.arrows[idx],
-          [mx + v.nx * baseR * rc.stretchRatio * 0.9, v.ny * baseR * 0.85, 0],
-          [v.fx, v.fy, 0],
-          0.35 + 0.14 * Math.min(1, v.mag / 2),
+          mx + v.nx * baseR * rc.stretchRatio * 0.9, v.ny * baseR * 0.85, 0,
+          v.fx, v.fy, 0,
+          0.32 + 0.14 * Math.min(1, v.mag / 2),
           0xfb7185
         );
       });
@@ -680,18 +1098,19 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
 
     if (rc.ringSpread > 0.05) {
       s.particles.visible = true;
+      s.ptMat.color.setHex(0xfde047);
       const pos = s.particles.geometry.getAttribute('position');
-      const count = 96;
+      const count = 112;
       for (let i = 0; i < count; i += 1) {
         const ang = ((i - count * 0.5) / count) * rc.ringSpread * Math.PI * 1.4;
-        const rr = rc.distanceRp * 0.85 + Math.sin(i * 5.7) * 0.16;
+        const rr = rc.distanceRp * unitR + Math.sin(i * 5.7) * 0.15;
         pos.setXYZ(i, -1.35 + rr * Math.cos(ang), Math.sin(i * 3.1) * 0.04, rr * Math.sin(ang));
       }
       pos.needsUpdate = true;
       s.particles.geometry.setDrawRange(0, count);
     }
 
-    rawLabels.push({ pos: [-1.35, 1.05, 0], text: 'ดาวหลัก' });
+    rawLabels.push({ pos: [-1.35, 1.05, 0], text: 'ดาวหลัก (1.0 R)' });
     rawLabels.push({ pos: [mx, 0.55, 0], text: rc.disruptionLabelTh });
   } else if (sub === '4A') {
     const pr = SATELLITE_PRESETS[state.satPresetId] || SATELLITE_PRESETS.leo;
@@ -700,65 +1119,163 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
       incDeg: state.satIncDeg, argPeriDeg: pr.argPeriDeg, deltaVKms: state.satDeltaVKms, planeChangeDeg: state.satPlaneChangeDeg
     });
     const track = computeGroundTrack({ aKm: sat.aKm, e: sat.e, incDeg: sat.incDeg, argPeriDeg: pr.argPeriDeg, orbits: 1.5, steps: 140 });
-    const curFrac = (state.satElapsedSec / Math.max(1, sat.periodSec)) % 1;
+    const satNow = evaluateSatelliteAtTime({
+      aKm: sat.aKm, e: sat.e, incDeg: sat.incDeg, argPeriDeg: pr.argPeriDeg, elapsedSec: state.satElapsedSec
+    });
 
     s.earthMesh.visible = true;
     s.earthMesh.scale.setScalar(0.85);
     s.earthMesh.position.set(0, 0, 0);
-    s.earthMesh.rotation.set(0, curFrac * Math.PI * 2, 0);
+    s.earthMesh.rotation.set(0, satNow.earthRotRad, 0);
 
     const maxKm = Math.max(46000, sat.raKm * 1.1);
-    const mapR = (rKm) => 0.85 + Math.sqrt(Math.max(0, rKm - 6378) / (maxKm - 6378)) * 2.15;
-    const rA = mapR(sat.rpKm);
-    const rB = mapR(sat.raKm);
+    const mapR = (rKm) => {
+      const t = Math.max(0, (rKm - R_EARTH_EQ_KM) / (maxKm - R_EARTH_EQ_KM));
+      return state.trueScale ? 0.85 + t * 2.15 : 0.85 + Math.sqrt(t) * 2.15;
+    };
+
+    // GEO dashed reference ring
+    const geoR = mapR(GEO_RADIUS_KM);
+    const geoPts = [];
+    for (let k = 0; k <= 72; k += 1) {
+      const a = (k / 72) * Math.PI * 2;
+      geoPts.push({ x: geoR * Math.cos(a), y: 0, z: -geoR * Math.sin(a) });
+    }
+    updateLinePoints(s.lineAsym, geoPts, true);
+
     const iRad = sat.incDeg * DEG2RAD;
+    const wRad = (pr.argPeriDeg || 0) * DEG2RAD;
+    const pKm = sat.aKm * (1 - sat.e * sat.e);
     const orbPts = [];
     for (let k = 0; k <= 108; k += 1) {
-      const a = (k / 108) * Math.PI * 2;
-      const ox = (rB - rA) * 0.5 - Math.cos(a) * ((rA + rB) * 0.5);
-      const oy = Math.sin(a) * Math.sqrt(rA * rB);
-      orbPts.push({ x: ox, y: oy * Math.sin(iRad), z: oy * Math.cos(iRad) });
+      const nu = (k / 108) * Math.PI * 2;
+      const rKm = pKm / Math.max(0.05, 1 + sat.e * Math.cos(nu));
+      const rV = mapR(rKm);
+      const u = wRad + nu;
+      orbPts.push({ x: rV * Math.cos(u), y: rV * Math.sin(iRad) * Math.sin(u), z: -rV * Math.cos(iRad) * Math.sin(u) });
     }
     s.lineMain.material.color.setHex(sat.isGeo ? 0xfbbf24 : 0x38bdf8);
     updateLinePoints(s.lineMain, orbPts);
 
-    const idx = Math.min(orbPts.length - 1, Math.floor(curFrac * (orbPts.length - 1)));
-    const sp = orbPts[idx];
-    if (sp) {
-      s.probeMesh.visible = true;
-      s.probeMesh.position.set(sp.x, sp.y, sp.z);
+    // Post-burn transfer preview (Δv != 0)
+    if (Math.abs(sat.deltaVKms) > 0.05) {
+      const afterPts = [];
+      if (sat.isPostBurnEscape) {
+        const nuMax = Math.acos(Math.max(-1, Math.min(1, -1 / Math.max(1.01, sat.eAfter)))) - 0.14;
+        for (let k = 0; k <= 64; k += 1) {
+          const nu = -nuMax + (k / 64) * 2 * nuMax;
+          const rKm = (sat.rpKm * (1 + sat.eAfter)) / Math.max(0.05, 1 + sat.eAfter * Math.cos(nu));
+          if (rKm > maxKm * 1.2) continue;
+          const rV = mapR(rKm);
+          const u = wRad + nu;
+          afterPts.push({ x: rV * Math.cos(u), y: rV * Math.sin(iRad) * Math.sin(u), z: -rV * Math.cos(iRad) * Math.sin(u) });
+        }
+        s.lineAux2.material.color.setHex(0xfb7185);
+      } else {
+        const pAfter = sat.aAfterKm * (1 - sat.eAfter * sat.eAfter);
+        const wOff = sat.postBurnBurnAtApoapsis ? wRad + Math.PI : wRad;
+        for (let k = 0; k <= 96; k += 1) {
+          const nu = (k / 96) * Math.PI * 2;
+          const rKm = Math.max(R_EARTH_EQ_KM, pAfter / Math.max(0.05, 1 + sat.eAfter * Math.cos(nu)));
+          const rV = mapR(rKm);
+          const u = wOff + nu;
+          afterPts.push({ x: rV * Math.cos(u), y: rV * Math.sin(iRad) * Math.sin(u), z: -rV * Math.cos(iRad) * Math.sin(u) });
+        }
+        s.lineAux2.material.color.setHex(sat.isReentry ? 0xf97316 : 0x34d399);
+      }
+      updateLinePoints(s.lineAux2, afterPts, true);
     }
+
+    // Plane-change Δi orbit ring
+    if (sat.planeChangeDeg > 0.5) {
+      const i2Rad = (sat.incDeg + sat.planeChangeDeg) * DEG2RAD;
+      const rRef = mapR(sat.rpKm);
+      const diPts = [];
+      for (let k = 0; k <= 72; k += 1) {
+        const u = (k / 72) * Math.PI * 2;
+        diPts.push({ x: rRef * Math.cos(u), y: rRef * Math.sin(i2Rad) * Math.sin(u), z: -rRef * Math.cos(i2Rad) * Math.sin(u) });
+      }
+      s.lineRef.material.color.setHex(0xa78bfa);
+      updateLinePoints(s.lineRef, diPts);
+    }
+
+    // Keplerian satellite position locked to Ground Track dot!
+    const rVNow = mapR(satNow.rKm);
+    const uNow = wRad + satNow.nuRad;
+    const sx = rVNow * Math.cos(uNow);
+    const sy = rVNow * Math.sin(iRad) * Math.sin(uNow);
+    const sz = -rVNow * Math.cos(iRad) * Math.sin(uNow);
+    s.probeMesh.visible = true;
+    s.probeMesh.position.set(sx, sy, sz);
+    orientProbeAlong(s.probeMesh, -Math.sin(uNow), Math.sin(iRad) * Math.cos(uNow), -Math.cos(iRad) * Math.cos(uNow));
+
     rawLabels.push({ pos: [0, -1.18, 0], text: 'โลก' });
-    rawLabels.push({ pos: [sp?.x || 0, (sp?.y || 0) + 0.34, sp?.z || 0], text: pr.nameTh });
-    postDrawInset = () => drawGroundTrackInset(ctx, w, h, sat, track, curFrac, isDark);
+    rawLabels.push({ pos: [sx, sy + 0.34, sz], text: pr.nameTh });
+    postDrawInset = () => drawGroundTrackInset(ctx, w, h, sat, track, satNow, isDark);
   } else {
     const ga = solveGravityAssist({ planetId: state.gaPlanetId, vInfInKms: state.gaVInfKms, rpPlanetRadii: state.gaRpRadii, approachSide: state.gaApproachSide, progress: state.gaProgress });
-    s.body1Mesh.visible = true;
-    s.body1Mesh.material.color.set(ga.planet.color);
-    s.body1Mesh.scale.setScalar(0.55);
-    s.body1Mesh.position.set(0, 0, 0);
-    setSlimArrow(s.arrows[0], [0, 0, 0], [1, 0, 0], 1.5, 0xfbbf24);
+    const hyp = sampleGravityAssistHyperbola(ga, { steps: 100, maxRMult: 8.5 });
+    const sc = 2.6 / Math.max(4.5, ga.rpPlanetRadii * 1.45 + 1.5);
 
-    const isTrailing = ga.approachSide === 'trailing';
-    const path = [];
-    for (let i = 0; i <= 80; i += 1) {
-      const t = -1 + (i / 80) * 2;
-      path.push({ x: (isTrailing ? -1 : 1) * (0.95 + t * t * 1.45), y: 0, z: t * 2.5 });
+    const pR = Math.max(0.28, sc);
+    if (ga.planet.id === 'earth') {
+      // Use real Natural Earth textured globe with Rayleigh atmosphere (never Venus texture!)
+      s.earthMesh.visible = true;
+      s.earthMesh.scale.setScalar(pR);
+      s.earthMesh.position.set(0, 0, 0);
+      s.earthMesh.rotation.set(0, state.gaProgress * 0.4, 0);
+    } else {
+      s.body1Mesh.visible = true;
+      const tex = getProceduralPlanetTexture(ga.planet.id);
+      if (s.body1Mat.map !== tex) {
+        s.body1Mat.map = tex;
+        s.body1Mat.needsUpdate = true;
+      }
+      s.body1Mat.color.setHex(0xffffff);
+      s.body1Mesh.scale.setScalar(pR);
+      s.body1Mesh.position.set(0, 0, 0);
     }
+    if (ga.planet.id === 'saturn') {
+      s.saturnRing.visible = true;
+      s.saturnRing.scale.setScalar(pR * 0.92);
+      s.saturnRing.position.set(0, 0, 0);
+    }
+
+    // Planet velocity arrow Vp (+X)
+    setSlimArrow(s.arrows[0], 0, 0, 0, 1, 0, 0, 1.55, 0xfbbf24);
+
+    // Exact hyperbolic flyby trajectory r(ν) = p / (1 + e cos ν)
+    const isTrailing = ga.approachSide === 'trailing';
+    const path = hyp.points.map((pt) => ({ x: pt.xR * sc, y: 0, z: -pt.yR * sc }));
     s.lineMain.material.color.setHex(isTrailing ? 0x34d399 : 0xfb7185);
     updateLinePoints(s.lineMain, path);
-    const pt = path[Math.min(path.length - 1, Math.floor(ga.progress * (path.length - 1)))];
-    if (pt) {
-      s.probeMesh.visible = true;
-      s.probeMesh.position.set(pt.x, pt.y, pt.z);
-    }
-    rawLabels.push({ pos: [0, 0.82, 0], text: ga.planet.nameTh });
-    rawLabels.push({ pos: [1.55, 0.25, 0], text: 'Vp', color: isDark ? '#fbbf24' : '#b45309' });
+
+    // Incoming & outgoing asymptotes
+    const aLen = 2.7;
+    updateLinePoints(s.lineAsym, [
+      { x: -hyp.asymptoteIn.ux * aLen, y: 0, z: hyp.asymptoteIn.uy * aLen },
+      { x: 0, y: 0, z: 0 },
+      { x: hyp.asymptoteOut.ux * aLen, y: 0, z: -hyp.asymptoteOut.uy * aLen }
+    ], true);
+
+    // Deflection arc δ
+    updateLinePoints(s.lineArcO, buildArcPoints3D(
+      { x: hyp.asymptoteIn.ux, y: hyp.asymptoteIn.uy, z: 0 },
+      { x: hyp.asymptoteOut.ux, y: hyp.asymptoteOut.uy, z: 0 },
+      Math.max(0.75, pR + 0.35)
+    ));
+
+    const cp = hyp.craftAtProgress;
+    s.probeMesh.visible = true;
+    s.probeMesh.position.set(cp.xR * sc, 0, -cp.yR * sc);
+    orientProbeAlong(s.probeMesh, cp.vxUnit, 0, -cp.vyUnit);
+
+    rawLabels.push({ pos: [0, pR + 0.36, 0], text: ga.planet.nameTh });
+    rawLabels.push({ pos: [1.65, 0.25, 0], text: 'Vp', color: isDark ? '#fbbf24' : '#b45309' });
+    rawLabels.push({ pos: [cp.xR * sc, 0.34, -cp.yR * sc], text: `δ=${ga.deltaDeg.toFixed(1)}°`, color: isTrailing ? (isDark ? '#6ee7b7' : '#047857') : (isDark ? '#fb7185' : '#be123c') });
     postDrawInset = () => drawGravityAssistInset(ctx, w, h, ga, isDark);
   }
 
-  // Render via shared WebGL2 renderer with correct withSceneEnvironment signature
-  setSharedRendererSize(w, h, dpr);
   withSceneEnvironment(s.scene, renderer, () => {
     renderer.clear();
     renderer.render(s.scene, s.camera);
@@ -768,10 +1285,9 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
   ctx.drawImage(renderer.domElement, 0, 0, w, h);
 
   const viewRect = { x: 0, y: 0, w, h };
-  const tmpVec = new THREE.Vector3();
   const projected = rawLabels
     .map((lb) => {
-      const p = projectWorldPt(lb.pos[0], lb.pos[1], lb.pos[2], s.camera, viewRect, tmpVec);
+      const p = projectWorldPt(lb.pos[0], lb.pos[1], lb.pos[2], s.camera, viewRect, _vProj);
       return p && p.visible ? { ...lb, x: p.sx, y: p.sy } : null;
     })
     .filter(Boolean);
@@ -783,13 +1299,15 @@ export function renderCelestial3D(ctx, w, h, state, cam, isDark = true) {
 
 export function disposeCelestial3D() {
   if (!sceneState) return;
-  sceneState.earthTextures?.albedoTex?.dispose?.();
-  sceneState.earthTextures?.nightTex?.dispose?.();
-  sceneState.scene.traverse((obj) => {
-    obj.geometry?.dispose?.();
-    if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose?.());
-    else obj.material?.dispose?.();
-  });
+  try {
+    sceneState.earthTextures?.albedoTex?.dispose?.();
+    sceneState.earthTextures?.nightTex?.dispose?.();
+    sceneState.scene.traverse((obj) => {
+      obj.geometry?.dispose?.();
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m?.dispose?.());
+      else obj.material?.dispose?.();
+    });
+  } catch { /* ignore */ }
   sceneState = null;
   earthTexStage = 0;
 }

@@ -70,12 +70,12 @@ export function solveConicFromLaunch({ r0Re = 1.15, eta = 1.0, gammaDeg = 0 } = 
 
   let regime = 'elliptical';
   let regimeTh = 'วงรี';
-  if (e > 1.008 && !isParabolic) {
-    regime = 'hyperbolic';
-    regimeTh = 'ไฮเปอร์โบลา';
-  } else if (isParabolic) {
+  if (isParabolic) {
     regime = 'parabolic';
     regimeTh = 'พาราโบลา (หลุดพ้น)';
+  } else if (e > 1) {
+    regime = 'hyperbolic';
+    regimeTh = 'ไฮเปอร์โบลา';
   } else if (rPeriRe < 1.0) {
     regime = 'suborbital-impact';
     regimeTh = 'ตกกระทบพื้นโลก';
@@ -84,21 +84,24 @@ export function solveConicFromLaunch({ r0Re = 1.15, eta = 1.0, gammaDeg = 0 } = 
     regimeTh = 'วงกลม';
   }
 
+  const isImpact = rPeriRe < 1.0 && !isParabolic && e < 1;
   const isBound = e < 1 && !isParabolic;
+  const isClosedBoundOrbit = isBound && rPeriRe >= 1.0;
+  const virialApplies = isClosedBoundOrbit;
   const vInfKms = specEnergyKm2S2 > 0 ? Math.sqrt(2 * specEnergyKm2S2) : 0;
   const deflectionDeg = e > 1.0001 ? 2 * Math.asin(clamp(1 / e, -1, 1)) * RAD2DEG : 0;
   const impactParamKm = e > 1.0001 && Number.isFinite(aKm) ? Math.abs(aKm) * Math.sqrt(e * e - 1) : 0;
   const impactParamRe = impactParamKm / R_EARTH_KM;
 
-  const periodSec = isBound && Number.isFinite(aKm) && aKm > 0
+  const periodSec = isClosedBoundOrbit && Number.isFinite(aKm) && aKm > 0
     ? 2 * Math.PI * Math.sqrt((aKm * aKm * aKm) / MU_EARTH_KM3_S2)
     : Infinity;
   const periodMin = Number.isFinite(periodSec) ? periodSec / 60 : Infinity;
 
-  // Virial Theorem averages for bound closed orbits (<K> = -E, <U> = 2E, 2<K> + <U> = 0)
-  const virialAvgK = isBound ? -specEnergyKm2S2 : Math.max(0, specEnergyKm2S2);
-  const virialAvgU = isBound ? 2 * specEnergyKm2S2 : 0;
-  const virialResidual = isBound ? 2 * virialAvgK + virialAvgU : 0;
+  // Virial Theorem averages strictly for closed non-impacting orbits (<K> = -E, <U> = 2E, 2<K> + <U> = 0)
+  const virialAvgK = virialApplies ? -specEnergyKm2S2 : null;
+  const virialAvgU = virialApplies ? 2 * specEnergyKm2S2 : null;
+  const virialResidual = virialApplies ? 2 * virialAvgK + virialAvgU : null;
 
   return {
     r0Re: r0R,
@@ -122,7 +125,10 @@ export function solveConicFromLaunch({ r0Re = 1.15, eta = 1.0, gammaDeg = 0 } = 
     nu0Rad,
     regime,
     regimeTh,
+    isImpact,
     isBound,
+    isClosedBoundOrbit,
+    virialApplies,
     vInfKms,
     deflectionDeg,
     impactParamKm,
@@ -292,6 +298,60 @@ export function sampleEffectivePotentialCurve({
     uMinKm2S2,
     rPeriRe,
     rApoRe
+  };
+}
+
+/**
+ * Advance along a sampled conic trajectory proportionally to physical time
+ * (dt ∝ r² dν / h — Kepler's 2nd Law: faster near periapsis, slower near apoapsis).
+ */
+export function evaluateConicAtPhaseFrac(conic, points, frac = 0) {
+  if (!points || !points.length) return null;
+  if (points.length === 1) return { point: points[0], index: 0, timeFrac: 0 };
+  const f = ((Number(frac) || 0) % 1 + 1) % 1;
+  const cumT = [0];
+  let totalT = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const p0 = points[i - 1];
+    const p1 = points[i];
+    const ds = Math.hypot(p1.xRe - p0.xRe, p1.yRe - p0.yRe);
+    const vMean = Math.max(0.1, 0.5 * (p0.speedKms + p1.speedKms));
+    totalT += ds / vMean;
+    cumT.push(totalT);
+  }
+  if (totalT <= 1e-9) return { point: points[0], index: 0, timeFrac: 0 };
+  const targetT = f * totalT;
+  let lo = 0;
+  let hi = cumT.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cumT[mid] <= targetT) lo = mid;
+    else hi = mid;
+  }
+  const span = Math.max(1e-9, cumT[hi] - cumT[lo]);
+  const alpha = clamp((targetT - cumT[lo]) / span, 0, 1);
+  const a = points[lo];
+  const b = points[hi];
+  const vxRaw = a.vxUnit + (b.vxUnit - a.vxUnit) * alpha;
+  const vyRaw = a.vyUnit + (b.vyUnit - a.vyUnit) * alpha;
+  const vn = Math.hypot(vxRaw, vyRaw) || 1;
+  const rRe = a.rRe + (b.rRe - a.rRe) * alpha;
+  const speedKms = a.speedKms + (b.speedKms - a.speedKms) * alpha;
+  return {
+    index: lo,
+    timeFrac: f,
+    point: {
+      nuRad: a.nuRad + (b.nuRad - a.nuRad) * alpha,
+      rRe,
+      rKm: rRe * R_EARTH_KM,
+      xRe: a.xRe + (b.xRe - a.xRe) * alpha,
+      yRe: a.yRe + (b.yRe - a.yRe) * alpha,
+      speedKms,
+      keKm2S2: 0.5 * speedKms * speedKms,
+      peKm2S2: -MU_EARTH_KM3_S2 / Math.max(1, rRe * R_EARTH_KM),
+      vxUnit: vxRaw / vn,
+      vyUnit: vyRaw / vn
+    }
   };
 }
 

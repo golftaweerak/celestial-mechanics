@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'celestial-mechanics-';
-const CACHE_NAME = 'celestial-mechanics-v1';
+const CACHE_NAME = 'celestial-mechanics-v2';
 
 const PRECACHE_URLS = [
   './',
@@ -34,7 +34,6 @@ const PRECACHE_URLS = [
   './share/vendor/d3-geo.min.js',
   './share/vendor/topojson-client.min.js',
   './share/geo/world-110m.topo.json',
-  './share/geo/asia-thailand-50m.topo.json',
   './share/realworld/diorama-core.js',
   './share/realworld/cartography-engine.js',
   './share/realworld/physics-lab-core.js',
@@ -135,7 +134,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => matchCurrentCache(req, { ignoreSearch: true }))
+        .catch(() => matchCurrentCache(req, { ignoreSearch: true }).then((c) => c || Response.error()))
     );
     return;
   }

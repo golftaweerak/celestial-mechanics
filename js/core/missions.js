@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=1';
-import { solveTwoBodySystem } from './physics-twobody-elements.js?v=1';
-import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=1';
-import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=1';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=2';
+import { solveTwoBodySystem } from './physics-twobody-elements.js?v=2';
+import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=2';
+import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=2';
 
 export const DEFAULT_STATE = Object.freeze({
   activeMode: 'mode1',
@@ -15,6 +15,7 @@ export const DEFAULT_STATE = Object.freeze({
   mode3SubView: '3A',
   mode4SubView: '4A',
   chartParamSub: '1A',
+  chart3Sub: '3A',
   // Mode 1: Conics & Effective Potential
   r0Re: 1.25,
   eta: 0.92,
@@ -23,7 +24,7 @@ export const DEFAULT_STATE = Object.freeze({
   // Mode 2: Two-Body & 6 Orbital Elements
   twoBodyPresetId: 'earth-moon',
   massRatioQ: 0.0123,
-  twoBodyEcc: 0.055,
+  twoBodyEcc: 0.0549,
   twoBodyMeanDeg: 40,
   elemA: 2.2,
   elemE: 0.18,
@@ -46,6 +47,7 @@ export const DEFAULT_STATE = Object.freeze({
   satIncDeg: 51.6,
   satDeltaVKms: 0.0,
   satPlaneChangeDeg: 0.0,
+  transferRatio: 12.5,
   satElapsedSec: 0,
   gaPlanetId: 'jupiter',
   gaApproachSide: 'leading',
@@ -58,7 +60,6 @@ export const DEFAULT_STATE = Object.freeze({
   splitActive: false,
   viewMode: '3d',
   trueScale: false,
-  showMobileInset: false,
   layers: {
     showLabels: true,
     showVectors: true,
@@ -83,26 +84,29 @@ export const LAB_MISSIONS = Object.freeze([
     id: 'm1_escape_parabola',
     titleTh: '1. ยิงปืนใหญ่นิวตันให้หลุดพ้นแรงโน้มถ่วง',
     goalTh: 'ปรับอัตราส่วนความเร็ว η ให้ถึงหรือเกินความเร็วหลุดพ้น (η ≥ 1.414) เพื่อเปลี่ยนวงโคจรเป็นพาราโบลาหรือไฮเปอร์โบลา',
-    hintTh: 'กดปุ่มลัด "หลุดพ้น" (1.414) หรือเลื่อนสไลเดอร์ η ไปที่ 1.42 ในโหมด 1A',
+    hintTh: 'กดปุ่มลัด "หลุดพ้น" (√2 ≈ 1.4142) หรือเลื่อนสไลเดอร์ η ไปที่ 1.42 ในโหมด 1A',
     explainTh: 'เมื่ออัตราเร็วแตะ vesc = √2 · vcirc พลังงานจำเพาะ ε จะเปลี่ยนจากลบเป็นศูนย์ (พาราโบลา e = 1) และเป็นบวก (ไฮเปอร์โบลา e > 1)',
-    solvePatch: { activeMode: 'mode1', mode1SubView: '1A', r0Re: 1.25, eta: 1.42, gammaDeg: 0 },
+    solvePatch: { activeMode: 'mode1', mode1SubView: '1A', r0Re: 1.25, eta: 1.414214, gammaDeg: 0 },
     checks: [
       { label: 'อัตราส่วนความเร็ว η ≥ 1.414', test: (s) => s.eta >= 1.414 },
-      { label: 'พลังงานจำเพาะ ε ≥ 0 (หลุดพ้น)', test: (s) => solveConicFromLaunch(s).specEnergyKm2S2 >= 0 }
+      { label: 'พลังงานจำเพาะ ε ≥ 0 (หลุดพ้น)', test: (s) => {
+        const c = solveConicFromLaunch(s);
+        return c.specEnergyKm2S2 >= -0.02 || c.regime === 'parabolic' || c.regime === 'hyperbolic';
+      } }
     ]
   },
   {
     id: 'm2_virial_bound',
     titleTh: '2. ทฤษฎีบทวิเรียลในหลุมศักย์ยังผล',
-    goalTh: 'เปิดโหมดหลุมศักย์ยังผล (1B) และสร้างวงโคจรรีแบบปิดที่มีความรี e ≥ 0.40',
-    hintTh: 'ไปที่ 1B แล้วปรับ η ให้อยู่ราว 1.18–1.30 เพื่อได้วงรีชัดเจนโดยไม่หลุดพ้น',
-    explainTh: 'วงโคจรปิดเสถียร (e < 1) จะมีพลังงานเฉลี่ยตามทฤษฎีบทวิเรียลคือ 2⟨K⟩ + ⟨U⟩ = 0 เสมอ',
+    goalTh: 'เปิดโหมดหลุมศักย์ยังผล (1B) และสร้างวงโคจรรีแบบปิดที่ไม่ตกชนโลก (e ≥ 0.40)',
+    hintTh: 'ไปที่ 1B แล้วปรับ η ให้อยู่ราว 1.18–1.30 เพื่อได้วงรีชัดเจนโดยไม่หลุดพ้นและไม่ชนพื้นโลก',
+    explainTh: 'วงโคจรปิดเสถียร (e < 1 และ rp ≥ RE) จะมีพลังงานเฉลี่ยตามทฤษฎีบทวิเรียลคือ 2⟨K⟩ + ⟨U⟩ = 0 เสมอ',
     solvePatch: { activeMode: 'mode1', mode1SubView: '1B', r0Re: 1.25, eta: 1.22, gammaDeg: 0 },
     checks: [
       { label: 'อยู่ในโหมดหลุมศักย์ยังผล (1B)', test: (s) => s.mode1SubView === '1B' },
-      { label: 'วงโคจรรีแบบปิด (0.40 ≤ e < 1.0)', test: (s) => {
+      { label: 'วงโคจรรีแบบปิดไม่ตกโลก (0.40 ≤ e < 1.0)', test: (s) => {
         const c = solveConicFromLaunch(s);
-        return c.isBound && c.e >= 0.40;
+        return c.isClosedBoundOrbit && c.e >= 0.40;
       } }
     ]
   },
@@ -146,12 +150,12 @@ export const LAB_MISSIONS = Object.freeze([
     id: 'm6_roche_ring',
     titleTh: '6. ก่อกำเนิดวงแหวนภายในขีดจำกัดโรช',
     goalTh: 'ในโหมด 3B เลือกบริวารแบบ "ของเหลว" และเลื่อนเข้าใกล้ดาวหลักจนแตกกระจายเป็นวงแหวน',
-    hintTh: 'ตั้งประเภทบริวารเป็น "ของเหลว" แล้วลดระยะห่าง d ให้ต่ำกว่าเส้นประสีส้ม (d < dโรช)',
-    explainTh: 'บริวารแบบของเหลวจะถูกแรงไทดัลฉีกแตกที่ระยะ 2.44 RM(ρM/ρm)^(1/3) ซึ่งไกลกว่าขีดจำกัดของวัตถุแข็ง (1.26 RM)',
+    hintTh: 'ตั้งประเภทบริวารเป็น "ของเหลว" แล้วลดระยะห่าง d ให้ต่ำกว่าเส้นประสีส้ม (d < ระยะโรช)',
+    explainTh: 'บริวารแบบของเหลวจะถูกแรงไทดัลฉีกแตกที่ระยะ 2.44 R(ρM/ρm)¹/³ ซึ่งไกลกว่าขีดจำกัดของวัตถุแข็ง (1.26 R)',
     solvePatch: { activeMode: 'mode3', mode3SubView: '3B', rocheBodyType: 'fluid', rocheRhoRatio: 0.75, rocheDistanceRp: 1.55 },
     checks: [
       { label: 'เลือกบริวารแบบของเหลว (Fluid)', test: (s) => s.rocheBodyType === 'fluid' },
-      { label: 'แตกกระจายเป็นวงแหวน (d < dโรช)', test: (s) => solveRocheLimit({ rhoRatio: s.rocheRhoRatio, distanceRp: s.rocheDistanceRp, bodyType: s.rocheBodyType }).disruptionState === 'disrupted' }
+      { label: 'แตกกระจายเป็นวงแหวน (d < ระยะโรช)', test: (s) => solveRocheLimit({ rhoRatio: s.rocheRhoRatio, distanceRp: s.rocheDistanceRp, bodyType: s.rocheBodyType }).disruptionState === 'disrupted' }
     ]
   },
   {

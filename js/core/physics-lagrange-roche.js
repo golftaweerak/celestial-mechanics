@@ -220,6 +220,95 @@ export function sampleCollinearPotentialProfile(mu = 0.01215, steps = 220) {
 }
 
 /**
+ * Separate true physical mass ratio from magnified schematic visual mu used for legible contours.
+ */
+export function getCr3bpPresetDisplay(presetId, currentMu) {
+  const preset = CR3BP_PRESETS[presetId] || null;
+  const solverMu = Math.max(1e-6, Math.min(0.25, Number(currentMu) || 0.01215));
+  const matchesPreset = Boolean(preset && Math.abs(solverMu - preset.visualMu) < 0.002);
+  const trueMu = matchesPreset ? preset.mu : solverMu;
+  const trueMassRatio = (1 - trueMu) / trueMu;
+  const isMagnifiedVisual = Boolean(matchesPreset && Math.abs(preset.visualMu - preset.mu) > 1e-4);
+  return {
+    preset,
+    solverMu,
+    trueMu,
+    trueMassRatio,
+    isMagnifiedVisual,
+    isL45Stable: trueMu < ROUTH_MU_CRIT
+  };
+}
+
+/**
+ * Marching-squares equipotential contour extractor for CR3BP Roche surfaces.
+ * Returns [{ level, segments: [[x1, y1, x2, y2], ...] }].
+ */
+export function extractCr3bpContours(
+  mu = 0.01215,
+  levels = null,
+  { gridN = 64, xMin = -1.65, xMax = 1.65, yMin = -1.45, yMax = 1.45 } = {}
+) {
+  const lg = solveLagrangePoints(mu);
+  const useLevels = Array.isArray(levels) && levels.length
+    ? levels
+    : [lg.L1.phi, lg.L2.phi, lg.L3.phi, lg.L1.phi - 0.18, lg.L1.phi - 0.42];
+  const n = Math.max(20, Math.min(96, Math.round(gridN)));
+  const dx = (xMax - xMin) / n;
+  const dy = (yMax - yMin) / n;
+  const field = new Float32Array((n + 1) * (n + 1));
+  for (let j = 0; j <= n; j += 1) {
+    const y = yMin + j * dy;
+    for (let i = 0; i <= n; i += 1) {
+      const x = xMin + i * dx;
+      field[j * (n + 1) + i] = Math.max(-6.5, cr3bpPotential(x, y, lg.mu));
+    }
+  }
+  const interp = (xA, yA, vA, xB, yB, vB, iso) => {
+    const denom = vB - vA;
+    const t = Math.abs(denom) < 1e-9 ? 0.5 : Math.max(0, Math.min(1, (iso - vA) / denom));
+    return [xA + (xB - xA) * t, yA + (yB - yA) * t];
+  };
+  const edgeTable = {
+    1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]],
+    5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]],
+    9: [[0, 2]], 10: [[0, 1], [2, 3]], 11: [[1, 2]], 12: [[1, 3]],
+    13: [[0, 1]], 14: [[3, 0]]
+  };
+  const out = [];
+  for (const level of useLevels) {
+    const segments = [];
+    for (let j = 0; j < n; j += 1) {
+      const y0 = yMin + j * dy;
+      const y1 = y0 + dy;
+      const row0 = j * (n + 1);
+      const row1 = (j + 1) * (n + 1);
+      for (let i = 0; i < n; i += 1) {
+        const x0 = xMin + i * dx;
+        const x1 = x0 + dx;
+        const v0 = field[row0 + i];       // BL
+        const v1 = field[row0 + i + 1];   // BR
+        const v2 = field[row1 + i + 1];   // TR
+        const v3 = field[row1 + i];       // TL
+        const mask = (v0 >= level ? 1 : 0) | (v1 >= level ? 2 : 0) | (v2 >= level ? 4 : 0) | (v3 >= level ? 8 : 0);
+        const pairs = edgeTable[mask];
+        if (!pairs) continue;
+        const edges = [
+          interp(x0, y0, v0, x1, y0, v1, level), // 0: bottom
+          interp(x1, y0, v1, x1, y1, v2, level), // 1: right
+          interp(x1, y1, v2, x0, y1, v3, level), // 2: top
+          interp(x0, y1, v3, x0, y0, v0, level)  // 3: left
+        ];
+        for (const [eA, eB] of pairs) {
+          segments.push([edges[eA][0], edges[eA][1], edges[eB][0], edges[eB][1]]);
+        }
+      }
+    }
+    out.push({ level, segments });
+  }
+  return out;
+}
+
+/**
  * Exact Rigid vs Fluid Roche limit & tidal disruption state.
  * Rigid: d_rigid = 1.26 * R_M * (rho_M / rho_m)^(1/3)
  * Fluid: d_fluid = 2.44 * R_M * (rho_M / rho_m)^(1/3)

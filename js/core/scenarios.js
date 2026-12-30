@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=1';
-import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=1';
-import { solveLagrangePoints, solveRocheLimit, CR3BP_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=1';
-import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=1';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=2';
+import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=2';
+import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=2';
+import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=2';
 
 export const CM_BRIDGE_SCHEMA = {
   defaultSub: '1A',
@@ -22,29 +22,36 @@ export const CM_BRIDGE_SCHEMA = {
     '4B': { mode: 'mode4', subKey: 'mode4SubView' }
   },
   fields: [
-    { key: 'r0', stateKey: 'r0Re', type: 'number', min: 1.04, max: 4.0 },
-    { key: 'eta', stateKey: 'eta', type: 'number', min: 0.2, max: 2.2 },
-    { key: 'gamma', stateKey: 'gammaDeg', type: 'number', min: -45, max: 45 },
-    { key: 'q', stateKey: 'massRatioQ', type: 'number', min: 0.01, max: 1.0 },
-    { key: 'a', stateKey: 'elemA', type: 'number', min: 0.8, max: 4.0 },
-    { key: 'e', stateKey: 'elemE', type: 'number', min: 0.0, max: 0.82 },
-    { key: 'inc', stateKey: 'elemIncDeg', type: 'number', min: 0, max: 180 },
-    { key: 'raan', stateKey: 'elemRaanDeg', type: 'number', min: 0, max: 360 },
-    { key: 'argp', stateKey: 'elemArgpDeg', type: 'number', min: 0, max: 360 },
-    { key: 'nu', stateKey: 'elemNuDeg', type: 'number', min: 0, max: 360 },
-    { key: 'mu', stateKey: 'cr3bpMu', type: 'number', min: 0.0005, max: 0.12 },
-    { key: 'frame', stateKey: 'cr3bpFrame', type: 'enum', allowed: ['corotating', 'inertial'] },
-    { key: 'rocheD', stateKey: 'rocheDistanceRp', type: 'number', min: 1.18, max: 5.0 },
-    { key: 'rhoRatio', stateKey: 'rocheRhoRatio', type: 'number', min: 0.3, max: 4.0 },
-    { key: 'bodyType', stateKey: 'rocheBodyType', type: 'enum', allowed: ['fluid', 'rigid'] },
-    { key: 'satPreset', stateKey: 'satPresetId', type: 'enum', allowed: ['leo', 'meo', 'molniya', 'geo'] },
-    { key: 'alt', stateKey: 'satAltitudeKm', type: 'number', min: 200, max: 42000 },
-    { key: 'dv', stateKey: 'satDeltaVKms', type: 'number', min: -2.0, max: 3.0 },
-    { key: 'di', stateKey: 'satPlaneChangeDeg', type: 'number', min: 0, max: 60 },
-    { key: 'gaPlanet', stateKey: 'gaPlanetId', type: 'enum', allowed: ['venus', 'earth', 'mars', 'jupiter', 'saturn'] },
-    { key: 'gaSide', stateKey: 'gaApproachSide', type: 'enum', allowed: ['trailing', 'leading'] },
-    { key: 'gaRp', stateKey: 'gaRpRadii', type: 'number', min: 1.3, max: 10.0 },
-    { key: 'scale1to1', stateKey: 'trueScale', type: 'bool' }
+    { key: 'r0', stateKey: 'r0Re', type: 'number', min: 1.04, max: 4.0, subs: ['1A', '1B'] },
+    { key: 'eta', stateKey: 'eta', type: 'number', min: 0.2, max: 2.2, subs: ['1A', '1B'] },
+    { key: 'gamma', stateKey: 'gammaDeg', type: 'number', min: -45, max: 45, subs: ['1A', '1B'] },
+    { key: 'tbPreset', stateKey: 'twoBodyPresetId', type: 'enum', allowed: ['earth-moon', 'pluto-charon', 'sirius-ab', 'equal-binary'], subs: ['2A'] },
+    { key: 'q', stateKey: 'massRatioQ', type: 'number', min: 0.01, max: 1.0, subs: ['2A'] },
+    { key: 'tbEcc', stateKey: 'twoBodyEcc', type: 'number', min: 0.0, max: 0.78, subs: ['2A'] },
+    { key: 'a', stateKey: 'elemA', type: 'number', min: 0.8, max: 4.0, subs: ['2B'] },
+    { key: 'e', stateKey: 'elemE', type: 'number', min: 0.0, max: 0.82, subs: ['2B'] },
+    { key: 'inc', stateKey: 'elemIncDeg', type: 'number', min: 0, max: 180, subs: ['2B'] },
+    { key: 'raan', stateKey: 'elemRaanDeg', type: 'number', min: 0, max: 360, subs: ['2B'] },
+    { key: 'argp', stateKey: 'elemArgpDeg', type: 'number', min: 0, max: 360, subs: ['2B'] },
+    { key: 'nu', stateKey: 'elemNuDeg', type: 'number', min: 0, max: 360, subs: ['2B'] },
+    { key: 'crPreset', stateKey: 'cr3bpPresetId', type: 'enum', allowed: ['sun-earth', 'earth-moon', 'sun-jupiter', 'demo-binary', 'unstable-pair'], subs: ['3A'] },
+    { key: 'mu', stateKey: 'cr3bpMu', type: 'number', min: 0.0005, max: 0.12, subs: ['3A'] },
+    { key: 'frame', stateKey: 'cr3bpFrame', type: 'enum', allowed: ['corotating', 'inertial'], subs: ['3A'] },
+    { key: 'rocheD', stateKey: 'rocheDistanceRp', type: 'number', min: 1.18, max: 5.0, subs: ['3B'] },
+    { key: 'rhoRatio', stateKey: 'rocheRhoRatio', type: 'number', min: 0.3, max: 4.0, subs: ['3B'] },
+    { key: 'bodyType', stateKey: 'rocheBodyType', type: 'enum', allowed: ['fluid', 'rigid'], subs: ['3B'] },
+    { key: 'satPreset', stateKey: 'satPresetId', type: 'enum', allowed: ['leo', 'meo', 'molniya', 'geo'], subs: ['4A'] },
+    { key: 'alt', stateKey: 'satAltitudeKm', type: 'number', min: 200, max: 42000, subs: ['4A'] },
+    { key: 'satE', stateKey: 'satEcc', type: 'number', min: 0.0, max: 0.8, subs: ['4A'] },
+    { key: 'satInc', stateKey: 'satIncDeg', type: 'number', min: 0, max: 98, subs: ['4A'] },
+    { key: 'dv', stateKey: 'satDeltaVKms', type: 'number', min: -2.0, max: 3.0, subs: ['4A'] },
+    { key: 'di', stateKey: 'satPlaneChangeDeg', type: 'number', min: 0, max: 60, subs: ['4A'] },
+    { key: 'trRatio', stateKey: 'transferRatio', type: 'number', min: 2, max: 25, subs: ['4A'] },
+    { key: 'gaPlanet', stateKey: 'gaPlanetId', type: 'enum', allowed: ['venus', 'earth', 'mars', 'jupiter', 'saturn'], subs: ['4B'] },
+    { key: 'gaSide', stateKey: 'gaApproachSide', type: 'enum', allowed: ['trailing', 'leading'], subs: ['4B'] },
+    { key: 'gaRp', stateKey: 'gaRpRadii', type: 'number', min: 1.3, max: 10.0, subs: ['4B'] },
+    { key: 'gaVInf', stateKey: 'gaVInfKms', type: 'number', min: 3.0, max: 18.0, subs: ['4B'] },
+    { key: 'scale1to1', stateKey: 'trueScale', type: 'bool', subs: ['2A', '3B', '4A'] }
   ]
 };
 
@@ -68,7 +75,7 @@ export const QUICK_SCENARIOS = Object.freeze([
     id: 'parabolic-escape',
     titleTh: 'ความเร็วหลุดพ้นพาราโบลา (η = √2)',
     descTh: 'พลังงานจำเพาะ ε = 0 หลุดพ้นสนามโน้มถ่วงโลกด้วย e = 1',
-    patch: { activeMode: 'mode1', mode1SubView: '1A', r0Re: 1.2, eta: 1.414, gammaDeg: 0 }
+    patch: { activeMode: 'mode1', mode1SubView: '1A', r0Re: 1.2, eta: 1.414214, gammaDeg: 0 }
   },
   {
     id: 'hyperbolic-flyout',
@@ -208,18 +215,18 @@ export function computeDynamicMechanismSummary(state) {
     return {
       title: 'หลุมศักย์ยังผล & ทฤษฎีบทวิเรียล',
       formulaLatex: 'U_{\\text{eff}}(r) = -\\frac{\\mu}{r} + \\frac{h^2}{2r^2},\\; 2⟨K⟩ + ⟨U⟩ = 0',
-      body: c.isBound
+      body: c.isClosedBoundOrbit
         ? `⟨K⟩ = ${c.virialAvgK.toFixed(1)} • ⟨U⟩ = ${c.virialAvgU.toFixed(1)} • E = ${c.specEnergyKm2S2.toFixed(1)} km²/s² (2⟨K⟩ + ⟨U⟩ = 0)`
-        : `วงโคจรเปิด (${c.regimeTh}): ε = ${c.specEnergyKm2S2.toFixed(1)} km²/s² • v∞ = ${c.vInfKms.toFixed(2)} km/s`
+        : `ไม่ใช่วงโคจรปิดเสถียร (${c.regimeTh}): ε = ${c.specEnergyKm2S2.toFixed(1)} km²/s² • v∞ = ${c.vInfKms.toFixed(2)} km/s`
     };
   }
   if (sub === '2A') {
     const pr = TWO_BODY_PRESETS[state.twoBodyPresetId] || TWO_BODY_PRESETS['pluto-charon'];
-    const tb = solveTwoBodySystem({ m1Solar: 1.0, m2Solar: state.massRatioQ, aAu: 2.0, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
+    const tb = solveTwoBodySystem({ presetId: state.twoBodyPresetId, q: state.massRatioQ, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
     return {
       title: `ระบบสองมวล & จุดศูนย์กลางมวล (${pr.nameTh})`,
-      formulaLatex: 'a_1 M_1 = a_2 M_2,\\quad P^2 = \\frac{a^3}{M_1 + M_2}',
-      body: `q = M₂/M₁ = ${tb.q.toFixed(3)} • a₁ = ${tb.a1Au.toFixed(2)} AU, a₂ = ${tb.a2Au.toFixed(2)} AU • ${tb.barycenterExternal ? 'จุดศูนย์กลางมวลอยู่นอกดาวหลัก' : 'จุดศูนย์กลางมวลอยู่ภายในดาวหลัก'}`
+      formulaLatex: 'a_1 M_1 = a_2 M_2,\\quad P^2 \\propto \\frac{a^3}{M_1 + M_2}',
+      body: `q = ${tb.q.toFixed(3)} • P = ${tb.periodDisplay.toFixed(tb.unitSystem === 'planet-moon' ? 2 : 1)} ${tb.periodUnitTh} • v₂ = ${tb.v2Kms.toFixed(2)} km/s • ${tb.barycenterExternal ? 'จุดศูนย์กลางมวลอยู่นอกดาวหลัก' : 'จุดศูนย์กลางมวลอยู่ภายในดาวหลัก'}`
     };
   }
   if (sub === '2B') {
@@ -233,17 +240,20 @@ export function computeDynamicMechanismSummary(state) {
     });
     return {
       title: `องค์ประกอบวงโคจร 6 ตัว — ${el.motionLabelTh}`,
-      formulaLatex: '\\vec{r} = R_z(-\\Omega)R_x(-i)R_z(-\\omega)\\vec{r}_{\\text{pf}}',
+      formulaLatex: '\\vec{r} = R_z(\\Omega)R_x(i)R_z(\\omega)\\vec{r}_{\\text{pf}}',
       body: `r = ${el.rAu.toFixed(2)} AU • v = ${el.speedKms.toFixed(1)} km/s • i = ${el.iDeg.toFixed(0)}° • Ω = ${el.omegaBigDeg.toFixed(0)}° • ω = ${el.omegaSmallDeg.toFixed(0)}°`
     };
   }
   if (sub === '3A') {
     const pr = CR3BP_PRESETS[state.cr3bpPresetId] || CR3BP_PRESETS['earth-moon'];
     const lg = solveLagrangePoints(state.cr3bpMu);
+    const disp = getCr3bpPresetDisplay(state.cr3bpPresetId, state.cr3bpMu);
+    const ratioTxt = disp.trueMassRatio > 999 ? Math.round(disp.trueMassRatio).toLocaleString() : disp.trueMassRatio.toFixed(1);
+    const magNote = disp.isMagnifiedVisual ? ' (ขยายภาพ μ)' : '';
     return {
       title: `จุดลากรองจ์ L1–L5 (${pr.nameTh})`,
       formulaLatex: 'Φ_{\\text{eff}} = -\\frac{1-\\mu}{r_1} - \\frac{\\mu}{r_2} - \\frac{1}{2}(x^2 + y^2)',
-      body: `M₁/M₂ = ${lg.massRatio.toFixed(1)} (เกณฑ์เสถียร > ${ROUTH_MASS_RATIO_CRIT.toFixed(2)}) • L4/L5: ${lg.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'} • รัศมี Hill = ${lg.hillRadius.toFixed(3)} a`
+      body: `M₁/M₂ = ${ratioTxt}${magNote} (เกณฑ์ > ${ROUTH_MASS_RATIO_CRIT.toFixed(2)}) • L4/L5: ${disp.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'} • รัศมี Hill = ${lg.hillRadius.toFixed(3)} a`
     };
   }
   if (sub === '3B') {
@@ -257,7 +267,7 @@ export function computeDynamicMechanismSummary(state) {
       formulaLatex: rc.bodyType === 'fluid'
         ? 'd_{\\text{fluid}} = 2.44\\,R_M(\\rho_M/\\rho_m)^{1/3}'
         : 'd_{\\text{rigid}} = 1.26\\,R_M(\\rho_M/\\rho_m)^{1/3}',
-      body: `d = ${rc.distanceRp.toFixed(2)} R • dโรช (${rc.bodyType === 'fluid' ? 'ของเหลว' : 'แข็ง'}) = ${rc.dActiveRp.toFixed(2)} R • แรงไทดัล/ยึดตัว = ${rc.tidalRatio.toFixed(2)}×`
+      body: `d = ${rc.distanceRp.toFixed(2)} R • ระยะโรช (${rc.bodyType === 'fluid' ? 'ของเหลว' : 'แข็ง'}) = ${rc.dActiveRp.toFixed(2)} R • แรงไทดัล/ยึดตัว = ${rc.tidalRatio.toFixed(2)}×`
     };
   }
   if (sub === '4A') {
@@ -271,10 +281,11 @@ export function computeDynamicMechanismSummary(state) {
       deltaVKms: state.satDeltaVKms,
       planeChangeDeg: state.satPlaneChangeDeg
     });
+    const reTag = sat.isReentry ? ' • ตกกลับสู่บรรยากาศ' : sat.isPostBurnEscape ? ' • หลุดพ้นวงโคจรโลก' : '';
     return {
       title: `ดาวเทียม & การจุดจรวด Δv (${pr.nameTh})`,
       formulaLatex: 'v = \\sqrt{\\mu\\left(\\frac{2}{r} - \\frac{1}{a}\\right)},\\quad \\Delta v_i = 2v\\sin\\frac{\\Delta i}{2}',
-      body: `h = ${Math.round(sat.altitudeKm).toLocaleString()} km • P = ${sat.periodHr.toFixed(2)} ชม. • v = ${sat.vPeriKms.toFixed(2)} km/s • Δv รวม = ${sat.dvCombinedKms.toFixed(2)} km/s`
+      body: `h = ${Math.round(sat.altitudeKm).toLocaleString()} km • P = ${sat.periodHr.toFixed(2)} ชม. • v = ${sat.vPeriKms.toFixed(2)} km/s • Δv รวม = ${sat.dvCombinedKms.toFixed(2)} km/s${reTag}`
     };
   }
   if (sub === '4B') {

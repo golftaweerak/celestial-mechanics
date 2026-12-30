@@ -134,10 +134,15 @@ export function solveSatelliteOrbit({
   const hAfter = rpKm * vAfterKms;
   const pAfter = (hAfter * hAfter) / MU_EARTH_KM3_S2;
   const eAfter = Math.sqrt(Math.max(0, 1 + (2 * epsAfter * hAfter * hAfter) / (MU_EARTH_KM3_S2 * MU_EARTH_KM3_S2)));
-  const aAfterKm = epsAfter < 0 ? -MU_EARTH_KM3_S2 / (2 * epsAfter) : Infinity;
-  const rOtherAfterKm = eAfter < 0.999 ? pAfter / (1 - eAfter) : Infinity;
-  const rpAfterKm = eAfter < 0.999 ? Math.min(rpKm, rOtherAfterKm) : rpKm;
-  const raAfterKm = eAfter < 0.999 ? Math.max(rpKm, rOtherAfterKm) : Infinity;
+  const isPostBurnEscape = epsAfter >= 0 || eAfter >= 0.999;
+  const aAfterKm = isPostBurnEscape ? Infinity : -MU_EARTH_KM3_S2 / (2 * epsAfter);
+  const rpAfterKm = isPostBurnEscape ? rpKm : pAfter / (1 + eAfter);
+  const raAfterKm = isPostBurnEscape ? Infinity : pAfter / Math.max(1e-6, 1 - eAfter);
+  const hpAfterKm = rpAfterKm - R_EARTH_EQ_KM;
+  const haAfterKm = Number.isFinite(raAfterKm) ? raAfterKm - R_EARTH_EQ_KM : Infinity;
+  const isReentry = rpAfterKm <= R_EARTH_EQ_KM + 100;
+  const isEarthImpact = rpAfterKm <= R_EARTH_EQ_KM;
+  const postBurnBurnAtApoapsis = !isPostBurnEscape && Math.abs(raAfterKm - rpKm) < Math.abs(rpAfterKm - rpKm);
 
   // Pure plane-change and combined burn Δv formulas
   const diRad = diDeg * DEG2RAD;
@@ -146,7 +151,7 @@ export function solveSatelliteOrbit({
     Math.max(0, vPeriKms * vPeriKms + vAfterKms * vAfterKms - 2 * vPeriKms * vAfterKms * Math.cos(diRad))
   );
 
-  const isGeo = Math.abs(periodSec - SIDEREAL_DAY_SEC) < 1200 && e < 0.05 && inc < 2.5;
+  const isGeo = Math.abs(periodSec - SIDEREAL_DAY_SEC) < 1200 && e < 0.05 && inc <= 2.0;
 
   return {
     presetId,
@@ -170,10 +175,15 @@ export function solveSatelliteOrbit({
     aAfterKm,
     rpAfterKm,
     raAfterKm,
+    hpAfterKm,
+    haAfterKm,
+    isReentry,
+    isEarthImpact,
+    postBurnBurnAtApoapsis,
     dvPlaneOnlyKms,
     dvCombinedKms,
     isGeo,
-    isPostBurnEscape: epsAfter >= 0
+    isPostBurnEscape
   };
 }
 
@@ -258,6 +268,124 @@ export function computeGroundTrack({
 }
 
 /**
+ * Exact Keplerian satellite state at elapsed time tSec, locking 3D/2D orbit & Ground Track in exact phase.
+ */
+export function evaluateSatelliteAtTime({
+  aKm = 6778,
+  e = 0,
+  incDeg = 51.6,
+  argPeriDeg = 0,
+  elapsedSec = 0,
+  lon0Deg = 100.5
+} = {}) {
+  const a = Math.max(R_EARTH_EQ_KM + 150, Number(aKm) || 6778);
+  const ecc = Math.max(0, Math.min(0.82, Number(e) || 0));
+  const iRad = incDeg * DEG2RAD;
+  const wRad = argPeriDeg * DEG2RAD;
+  const periodSec = 2 * Math.PI * Math.sqrt((a * a * a) / MU_EARTH_KM3_S2);
+  const tSec = Math.max(0, Number(elapsedSec) || 0);
+  const M = ((2 * Math.PI * tSec) / periodSec) % (2 * Math.PI);
+  let E = M;
+  for (let it = 0; it < 10; it += 1) {
+    E -= (E - ecc * Math.sin(E) - M) / Math.max(1e-9, 1 - ecc * Math.cos(E));
+  }
+  const nuRad = 2 * Math.atan2(
+    Math.sqrt(1 + ecc) * Math.sin(E * 0.5),
+    Math.sqrt(1 - ecc) * Math.cos(E * 0.5)
+  );
+  const rKm = a * (1 - ecc * Math.cos(E));
+  const u = wRad + nuRad;
+  // ECI (Z = North pole, X = ascending node)
+  const eciKm = {
+    x: rKm * Math.cos(u),
+    y: rKm * Math.cos(iRad) * Math.sin(u),
+    z: rKm * Math.sin(iRad) * Math.sin(u)
+  };
+  const sinLat = Math.sin(iRad) * Math.sin(u);
+  const latDeg = Math.asin(Math.max(-1, Math.min(1, sinLat))) * RAD2DEG;
+  const lonOrbRad = Math.atan2(Math.cos(iRad) * Math.sin(u), Math.cos(u));
+  const earthRotRad = OMEGA_EARTH_RAD_S * tSec;
+  let lonDeg = lon0Deg + (lonOrbRad - earthRotRad) * RAD2DEG;
+  lonDeg = ((((lonDeg + 180) % 360) + 360) % 360) - 180;
+  return { rKm, nuRad, latDeg, lonDeg, eciKm, earthRotRad, periodSec };
+}
+
+/**
+ * Sample exact planetocentric hyperbola r(nu) = p / (1 + e*cos(nu)) rotated so incoming
+ * asymptote velocity aligns with inAngRad and outgoing asymptote aligns with outAngRad.
+ */
+export function sampleGravityAssistHyperbola(ga, { steps = 100, maxRMult = 8.5 } = {}) {
+  const e = Math.max(1.01, ga.eHyp);
+  const rpR = Math.max(1.2, ga.rpPlanetRadii);
+  const pR = rpR * (1 + e);
+  const nuAsym = Math.acos(-1 / e);
+  const nuMax = Math.min(nuAsym - 0.05, Math.acos(Math.max(-1, Math.min(1, (pR / maxRMult - 1) / e))));
+  const isTrailing = ga.approachSide !== 'leading';
+  const sign = isTrailing ? -1 : 1; // -1 bends incoming +100° CW toward +X (boost)
+  const inAngRad = ga.inAngRad ?? (100 * DEG2RAD);
+  const deltaRad = ga.deltaRad ?? (2 * Math.asin(Math.max(-1, Math.min(1, 1 / e))));
+  const outAngRad = ga.outAngRad ?? (inAngRad + sign * deltaRad);
+
+  // Midpoint bisector points opposite to periapsis direction so incoming velocity enters at inAngRad
+  // In standard CCW (sign=+1) or CW (sign=-1) hyperbola, periapsis velocity is tangent along midAng:
+  const midAng = 0.5 * (inAngRad + outAngRad);
+  const periAngle = midAng - sign * Math.PI * 0.5;
+  const cp = Math.cos(periAngle);
+  const sp = Math.sin(periAngle);
+
+  const toWorld = (px, py) => ({ xR: px * cp - py * sp, yR: px * sp + py * cp });
+  const points = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const nu = -nuMax + (i / steps) * (2 * nuMax);
+    const rR = pR / Math.max(1e-4, 1 + e * Math.cos(nu));
+    // Flip local Y sign for CW vs CCW bend so outgoing velocity matches outAngRad
+    const lx = rR * Math.cos(nu);
+    const ly = sign * rR * Math.sin(nu);
+    const w = toWorld(lx, ly);
+    // Exact velocity tangent in local frame
+    const dxdn = -Math.sin(nu);
+    const dydn = sign * (e + Math.cos(nu));
+    const wn = toWorld(dxdn, dydn);
+    const vNorm = Math.hypot(wn.xR, wn.yR) || 1;
+    points.push({
+      nu,
+      rR,
+      xR: w.xR,
+      yR: w.yR,
+      vxUnit: wn.xR / vNorm,
+      vyUnit: wn.yR / vNorm
+    });
+  }
+
+  const pIdx = Math.floor(points.length * 0.5);
+  const periPt = points[pIdx] || { xR: rpR * cp, yR: rpR * sp };
+  const cIdx = Math.min(points.length - 1, Math.max(0, Math.round((ga.progress ?? 0.5) * (points.length - 1))));
+  const craftAtProgress = points[cIdx] || periPt;
+
+  const asymptoteIn = {
+    ux: Math.cos(inAngRad),
+    uy: Math.sin(inAngRad)
+  };
+  const asymptoteOut = {
+    ux: Math.cos(outAngRad),
+    uy: Math.sin(outAngRad)
+  };
+  const bRadii = ga.bKm / Math.max(1, ga.planet.radiusKm);
+
+  return {
+    points,
+    periPt,
+    craftAtProgress,
+    asymptoteIn,
+    asymptoteOut,
+    bRadii,
+    deltaRad,
+    inAngRad,
+    outAngRad
+  };
+}
+
+/**
  * Gravity Assist (Slingshot) solver coupling planetocentric hyperbolic flyby
  * with heliocentric velocity triangle V_out = V_p + v_inf,out.
  * Note: Spacecraft is an OPEN subsystem exchanging energy & momentum with the planet.
@@ -308,9 +436,13 @@ export function solveGravityAssist({
     rpPlanetRadii: rpMult,
     rpKm,
     eHyp,
+    deltaRad,
     deltaDeg,
+    inAngRad,
+    outAngRad,
     vPeriKms,
     bKm,
+    bRadii: bKm / Math.max(1, planet.radiusKm),
     approachSide: isTrailing ? 'trailing' : 'leading',
     modeLabelTh: isTrailing ? 'เฉียดด้านหลัง (เร่งความเร็ว)' : 'เฉียดด้านหน้า (เบรกลดความเร็ว)',
     vPlanetKms: planet.vPlanetKms,

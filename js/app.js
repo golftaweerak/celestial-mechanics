@@ -1,35 +1,43 @@
 /**
- * Celestial Mechanics Lab — Main App Controller
+ * Celestial Mechanics Lab — Main App Controller (v2 Flagship)
  * Strict On-Demand rAF (IdleRAF = 0 when paused), ?embed=1 boots in 2D Diagram (0 WebGL),
+ * 4-arg exportDiagramPng adapter, scoped Quiz Bridge + notifyReady() + touchOrbit,
  * 8 Auto-Checked Missions (0/8 initial), 2-way MissionHud <-> MechBar exclusion,
- * Quiz Bridge & Offline PWA.
+ * Natural Earth redraw hook, throttled aria-live DOM updates, keyboard & compare-pane scoping.
  */
 
-import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=1';
-import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=1';
-import { CR3BP_PRESETS, solveLagrangePoints, solveRocheLimit } from './core/physics-lagrange-roche.js?v=1';
-import { SATELLITE_PRESETS, solveSatelliteOrbit, solveGravityAssist } from './core/physics-maneuvers-satellites.js?v=1';
+import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=2';
+import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=2';
+import { CR3BP_PRESETS, solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay } from './core/physics-lagrange-roche.js?v=2';
+import {
+  SATELLITE_PRESETS,
+  R_EARTH_EQ_KM,
+  solveSatelliteOrbit,
+  compareHohmannVsBiElliptic,
+  solveGravityAssist
+} from './core/physics-maneuvers-satellites.js?v=2';
 import {
   CM_BRIDGE_SCHEMA,
   QUICK_SCENARIOS,
   GLOSSARY_TERMS,
   getActiveParamSubview,
   computeDynamicMechanismSummary
-} from './core/scenarios.js?v=1';
+} from './core/scenarios.js?v=2';
 import {
   createInitialState,
   LAB_MISSIONS,
   canUnlockMissionSolve,
   evaluateMission
-} from './core/missions.js?v=1';
-import { renderDiagram2D } from './render/diagram-2d.js?v=1';
-import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=1';
-import { renderMiniChart } from './render/mini-chart.js?v=1';
-import { renderLiveCharts } from './render/charts.js?v=1';
+} from './core/missions.js?v=2';
+import { renderDiagram2D, setDiagram2DRedrawCallback } from './render/diagram-2d.js?v=2';
+import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=2';
+import { renderMiniChart } from './render/mini-chart.js?v=2';
+import { renderLiveCharts } from './render/charts.js?v=2';
 import { renderStaticMath, texToHtml } from '../share/math-core.js?v=13';
 import { parseSimBridgeParams } from '../share/sim-bridge.js?v=13';
 import { attachSharedLabControls, initPhysicsGoldenUx, syncCameraHintTip } from '../share/physics-lab-shell.js?v=13';
 import { applyExternalThemeSync } from '../share/aurora-sidebar.js?v=13';
+import { onWebGLContextChange } from '../share/realworld/diorama-core.js?v=13';
 import {
   registerLabMissions,
   recordMissionComplete,
@@ -96,6 +104,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   if (parsedBridge.meta.mechOverride !== null) {
     state.layers.showMechBar = parsedBridge.meta.mechOverride;
   }
+  if (parsedBridge.meta.chart) {
+    state.activeMode = 'charts';
+  }
   if (parsedBridge.meta.theme || parsedBridge.meta.shop) {
     applyExternalThemeSync({ colorMode: parsedBridge.meta.theme, shopTheme: parsedBridge.meta.shop });
   }
@@ -105,6 +116,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   let activeMissionId = null;
   let missionAttempts = 0;
   let missionHintViewed = false;
+  let lastLiveDomMs = 0;
+  let lastMechSig = '';
+  let lastMissionSig = '';
   let completedMissions = new Set();
   try {
     const saved = JSON.parse(localStorage.getItem(MISSIONS_DONE_KEY) || '[]');
@@ -142,6 +156,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   const panelStage = document.getElementById('panelStage');
   const panelCharts = document.getElementById('panelCharts');
   const subViewBar = document.getElementById('cmSubViewBar');
+  const stageTop = document.querySelector('.pl-stage-top');
   const mechBar = document.getElementById('cmMechanismBar');
   const tipEl = document.getElementById('cmFirstTimeTip');
   const displayPop = document.getElementById('cmDisplayPopover');
@@ -167,11 +182,20 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   let cachedW = 0;
   let cachedH = 0;
   let miniUserToggled = false;
+  let sharedControls = null;
+
+  const syncStageTopOffset = () => {
+    if (!stageTop || !panelStage) return;
+    const h = Math.round(stageTop.getBoundingClientRect().height || 56);
+    panelStage.style.setProperty('--cm-stage-top-h', `${Math.max(58, h + 14)}px`);
+  };
 
   const syncMiniCollapseLabel = () => {
     const btn = document.getElementById('cmMiniCollapseBtn');
     if (btn && miniCard) {
-      btn.textContent = miniCard.classList.contains('is-collapsed') ? 'กราฟ' : 'พับ';
+      const collapsed = miniCard.classList.contains('is-collapsed');
+      btn.textContent = collapsed ? 'กราฟ' : 'พับ';
+      btn.setAttribute('aria-expanded', String(!collapsed));
     }
   };
   const syncMiniCollapseForViewport = () => {
@@ -195,6 +219,24 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
       el.style.setProperty('--gg-slider-pct', `${pct.toFixed(1)}%`);
     });
+  };
+
+  const syncLayerCheckboxes = () => {
+    const pairs = [
+      ['chkTrueScale', 'popTrueScale', Boolean(state.trueScale)],
+      ['chkShowContours', 'popShowContours', Boolean(state.layers.showContours)],
+      ['chkShowVectors', 'popShowVectors', Boolean(state.layers.showVectors)],
+      ['chkShowLabels', 'popShowLabels', Boolean(state.layers.showLabels)],
+      ['chkShowMechBar', 'popShowMechBar', Boolean(state.layers.showMechBar)]
+    ];
+    for (const [id1, id2, val] of pairs) {
+      const a = document.getElementById(id1);
+      const b = document.getElementById(id2);
+      if (a) a.checked = val;
+      if (b) b.checked = val;
+    }
+    const tb = document.getElementById('cmMechToggleBtn');
+    if (tb) tb.setAttribute('aria-pressed', String(state.layers.showMechBar));
   };
 
   const measureStageHudAvoidRects = () => {
@@ -231,6 +273,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
     cachedW = w;
     cachedH = h;
+    syncStageTopOffset();
     return { w, h };
   }
 
@@ -262,10 +305,19 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     document.body.classList.toggle('is-2d-mode', is2D);
     document.body.setAttribute('data-view-mode', state.viewMode);
     document.querySelectorAll('[data-view-mode]').forEach((btn) => {
-      const active = btn.getAttribute('data-view-mode') === state.viewMode;
+      const m = btn.getAttribute('data-view-mode');
+      if (!webglFellBack) {
+        btn.disabled = false;
+        btn.removeAttribute('aria-disabled');
+      }
+      const active = m === state.viewMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+    if (!webglFellBack) {
+      document.querySelectorAll('[data-webgl-only], [id^="btnResetCam"]').forEach((b) => { b.hidden = is2D; });
+    }
+    sharedControls?.applyTouchPolicyToCanvas?.(canvas);
     syncCameraHintTip({ state, fellBack: webglFellBack });
     if (is2D) {
       const tipSpan = document.querySelector('.pl-first-tip > span');
@@ -273,9 +325,32 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     }
   }
 
+  function syncChart3Ui() {
+    const isRoche = state.chart3Sub === '3B';
+    document.querySelectorAll('[data-chart3]').forEach((b) => {
+      b.classList.toggle('is-active', b.getAttribute('data-chart3') === state.chart3Sub);
+    });
+    const tEl = document.getElementById('cmChart3Title');
+    const fEl = document.getElementById('cmChart3Formula');
+    const dEl = document.getElementById('cmChart3Desc');
+    if (tEl) tEl.textContent = isRoche ? 'อัตราส่วนแรงไทดัล & ขีดจำกัดโรช' : 'ศักย์โรชตามแนว L3–L1–L2';
+    if (fEl) {
+      const tex = isRoche
+        ? 'd_{\\text{fluid}} = 2.44\\,R_M(\\rho_M/\\rho_m)^{1/3}'
+        : 'Φ_{\\text{eff}}(x) = -\\frac{1-\\mu}{r_1} - \\frac{\\mu}{r_2} - \\frac{x^2}{2}';
+      fEl.innerHTML = texToHtml(tex, false);
+    }
+    if (dEl) {
+      dEl.textContent = isRoche
+        ? 'แกน d/R • เส้นตั้งประ = ขีดจำกัดแข็ง (1.26) & ของเหลว (2.44)'
+        : 'แกน x/a (CR3BP) • เส้นทึบ = Φeff • เส้นประ = พลังงานวิกฤต L1';
+    }
+  }
+
   function renderFrame() {
     const dark = isDarkMode();
     if (state.activeMode === 'charts') {
+      syncChart3Ui();
       renderLiveCharts(state, dark);
       return;
     }
@@ -300,7 +375,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
         ctx.save();
         ctx.translate(half, 0);
         ctx.beginPath(); ctx.rect(0, 0, w - half, h); ctx.clip();
-        renderDiagram2D(ctx, w - half, h, state, dark);
+        renderDiagram2D(ctx, w - half, h, state, dark, { resetOverlays: false, xOffset: half });
         ctx.restore();
         ctx.strokeStyle = dark ? 'rgba(125,211,252,0.45)' : 'rgba(7,89,133,0.4)';
         ctx.lineWidth = 1.5;
@@ -314,14 +389,18 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       }
     }
 
-    if (miniCard && !miniCard.hidden && miniCanvas) {
+    if (miniCard && !miniCard.hidden && miniCanvas && !miniCard.classList.contains('is-collapsed')) {
       renderMiniChart(miniCanvas, state, dark);
+    }
+    if (state.splitActive) {
+      syncChart3Ui();
+      renderLiveCharts(state, dark);
     }
   }
 
-  function updateReadoutsAndHud() {
+  function updateReadoutsAndHud({ fromAnimation = false } = {}) {
     const sub = getActiveParamSubview(state);
-    const setVal = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    const setVal = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
     const setIn = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
 
     const conic = solveConicFromLaunch({ r0Re: state.r0Re, eta: state.eta, gammaDeg: state.gammaDeg });
@@ -331,12 +410,15 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     setVal('cm1AReadout', `e = ${conic.e.toFixed(2)} • ${conic.regimeTh} • ε = ${conic.specEnergyKm2S2.toFixed(1)} km²/s²`);
     setIn('slEta1B', state.eta); setVal('slEta1BVal', state.eta.toFixed(2));
     setIn('slR01B', state.r0Re); setVal('slR01BVal', `${state.r0Re.toFixed(2)} R`);
-    setVal('cm1BReadout', conic.isBound ? `⟨K⟩ = ${conic.virialAvgK.toFixed(1)} • ⟨U⟩ = ${conic.virialAvgU.toFixed(1)} km²/s²` : `วงโคจรเปิด v∞ = ${conic.vInfKms.toFixed(2)} km/s`);
+    setVal('cm1BReadout', conic.isClosedBoundOrbit
+      ? `⟨K⟩ = ${conic.virialAvgK.toFixed(1)} • ⟨U⟩ = ${conic.virialAvgU.toFixed(1)} km²/s²`
+      : `ไม่ใช่วงโคจรปิดเสถียร (${conic.regimeTh}) • ε = ${conic.specEnergyKm2S2.toFixed(1)}`);
 
-    const tb = solveTwoBodySystem({ m1Solar: 1.0, m2Solar: state.massRatioQ, aAu: 2.0, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
+    const tb = solveTwoBodySystem({ presetId: state.twoBodyPresetId, q: state.massRatioQ, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
+    setVal('cmChart2Desc', `เส้นทึบ = ความเร็วแนวเล็ง vᵣ₁, vᵣ₂ (km/s) • เส้นประ = ระยะห่าง r (${tb.distanceUnitTh}, แกนขวา)`);
     setIn('slMassQ', state.massRatioQ); setVal('slMassQVal', state.massRatioQ.toFixed(3));
     setIn('slTbEcc', state.twoBodyEcc); setVal('slTbEccVal', state.twoBodyEcc.toFixed(2));
-    setVal('cm2AReadout', `${tb.barycenterExternal ? 'จุดศูนย์กลางมวลอยู่นอกดาวหลัก' : 'จุดศูนย์กลางมวลอยู่ภายในดาวหลัก'} • a₁=${tb.a1Au.toFixed(2)}, a₂=${tb.a2Au.toFixed(2)} AU`);
+    setVal('cm2AReadout', `${tb.barycenterExternal ? 'นอกดาวหลัก' : 'ภายในดาวหลัก'} • P = ${tb.periodDisplay.toFixed(tb.unitSystem === 'planet-moon' ? 2 : 1)} ${tb.periodUnitTh} • v₂ = ${tb.v2Kms.toFixed(2)} km/s`);
 
     const el = solveOrbitalElements3D({ aAu: state.elemA, e: state.elemE, iDeg: state.elemIncDeg, omegaBigDeg: state.elemRaanDeg, omegaSmallDeg: state.elemArgpDeg, nuDeg: state.elemNuDeg });
     setIn('slElemInc', state.elemIncDeg); setVal('slElemIncVal', `${Math.round(state.elemIncDeg)}°`);
@@ -348,13 +430,15 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     setVal('cm2BReadout', `${el.motionLabelTh} • v = ${el.speedKms.toFixed(1)} km/s`);
 
     const lg = solveLagrangePoints(state.cr3bpMu);
+    const disp = getCr3bpPresetDisplay(state.cr3bpPresetId, state.cr3bpMu);
+    const ratioTxt = disp.trueMassRatio > 999 ? Math.round(disp.trueMassRatio).toLocaleString() : disp.trueMassRatio.toFixed(1);
     setIn('slCrMu', state.cr3bpMu); setVal('slCrMuVal', state.cr3bpMu.toFixed(3));
-    setVal('cm3AReadout', `M₁/M₂ = ${lg.massRatio.toFixed(1)} • L4/L5: ${lg.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'}`);
+    setVal('cm3AReadout', `M₁/M₂ = ${ratioTxt}${disp.isMagnifiedVisual ? ' (ขยายภาพ)' : ''} • L4/L5: ${disp.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'}`);
 
     const rc = solveRocheLimit({ rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
     setIn('slRocheD', state.rocheDistanceRp); setVal('slRocheDVal', `${state.rocheDistanceRp.toFixed(2)} R`);
     setIn('slRocheRho', state.rocheRhoRatio); setVal('slRocheRhoVal', state.rocheRhoRatio.toFixed(2));
-    setVal('cm3BReadout', `${rc.disruptionLabelTh} • dโรช = ${rc.dActiveRp.toFixed(2)} R`);
+    setVal('cm3BReadout', `${rc.disruptionLabelTh} • ระยะโรช = ${rc.dActiveRp.toFixed(2)} R`);
 
     const prSat = SATELLITE_PRESETS[state.satPresetId] || SATELLITE_PRESETS.leo;
     const sat = solveSatelliteOrbit({ presetId: state.satPresetId, altitudeKm: state.satAltitudeKm, ecc: state.satEcc, incDeg: state.satIncDeg, argPeriDeg: prSat.argPeriDeg, deltaVKms: state.satDeltaVKms, planeChangeDeg: state.satPlaneChangeDeg });
@@ -363,7 +447,11 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     setIn('slSatEcc', state.satEcc); setVal('slSatEccVal', state.satEcc.toFixed(2));
     setIn('slSatInc', state.satIncDeg); setVal('slSatIncVal', `${state.satIncDeg.toFixed(1)}°`);
     setIn('slSatDi', state.satPlaneChangeDeg); setVal('slSatDiVal', `${Math.round(state.satPlaneChangeDeg)}°`);
-    setVal('cm4AReadout', `P = ${sat.periodHr.toFixed(2)} ชม. • v = ${sat.vPeriKms.toFixed(2)} km/s${sat.isGeo ? ' • GEO' : ''}`);
+    setIn('slTransferRatio', state.transferRatio); setVal('slTransferRatioVal', `${state.transferRatio.toFixed(1)}×`);
+    const hComp = compareHohmannVsBiElliptic(R_EARTH_EQ_KM + 400, (R_EARTH_EQ_KM + 400) * state.transferRatio, Math.max(state.transferRatio * 2.2, 30));
+    setVal('cmHohmannCompareReadout', `Hohmann ${hComp.dvHohmannKms.toFixed(2)} vs Bi-elliptic ${hComp.dvBiEllipticKms.toFixed(2)} km/s • ${hComp.biEllipticBetter ? 'Bi-elliptic ประหยัดกว่า (>11.94×)' : 'Hohmann ประหยัดกว่า'}`);
+    const satTag = sat.isGeo ? ' • GEO' : sat.isReentry ? ' • ตกกลับบรรยากาศ' : sat.isPostBurnEscape ? ' • หลุดพ้น' : '';
+    setVal('cm4AReadout', `P = ${sat.periodHr.toFixed(2)} ชม. • v = ${sat.vPeriKms.toFixed(2)} km/s${satTag}`);
 
     const ga = solveGravityAssist({ planetId: state.gaPlanetId, vInfInKms: state.gaVInfKms, rpPlanetRadii: state.gaRpRadii, approachSide: state.gaApproachSide, progress: state.gaProgress });
     const selGa = document.getElementById('selGaPlanet');
@@ -382,38 +470,65 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
 
     goldenUx.syncAdvancedBadges({
       '1A': Math.abs(state.gammaDeg) > 0.5 ? 1 : 0,
-      '2A': Math.abs(state.twoBodyEcc - 0.055) > 0.02 ? 1 : 0,
+      '2A': Math.abs(state.twoBodyEcc - 0.0549) > 0.02 ? 1 : 0,
       '2B': (Math.abs(state.elemA - 2.2) > 0.05 ? 1 : 0) + (Math.abs(state.elemRaanDeg - 45) > 1 ? 1 : 0) + (Math.abs(state.elemArgpDeg - 60) > 1 ? 1 : 0),
       '3B': Math.abs(state.rocheRhoRatio - 0.75) > 0.05 ? 1 : 0,
-      '4A': (state.satEcc > 0.02 ? 1 : 0) + (Math.abs(state.satIncDeg - 51.6) > 1 ? 1 : 0) + (state.satPlaneChangeDeg > 0.5 ? 1 : 0),
+      '4A': (state.satEcc > 0.02 ? 1 : 0) + (Math.abs(state.satIncDeg - 51.6) > 1 ? 1 : 0) + (state.satPlaneChangeDeg > 0.5 ? 1 : 0) + (Math.abs(state.transferRatio - 12.5) > 0.5 ? 1 : 0),
       '4B': Math.abs(state.gaVInfKms - 9.0) > 0.2 ? 1 : 0
     });
 
-    // Mechanism summary + 2-way mutual exclusion with Mission HUD
-    const mech = computeDynamicMechanismSummary(state);
-    setVal('cmMechTitle', mech.title);
-    const fEl = document.getElementById('cmMechFormula');
-    if (fEl) fEl.innerHTML = texToHtml(mech.formulaLatex, false);
-    setVal('cmMechBody', mech.body);
+    // Throttle & diff aria-live innerHTML updates during continuous animation
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const allowLiveUpdate = !fromAnimation || (now - lastLiveDomMs >= 180);
+    if (allowLiveUpdate) {
+      lastLiveDomMs = now;
+      const mech = computeDynamicMechanismSummary(state);
+      const sig = `${mech.title}|${mech.formulaLatex}|${mech.body}`;
+      if (sig !== lastMechSig) {
+        lastMechSig = sig;
+        setVal('cmMechTitle', mech.title);
+        const fEl = document.getElementById('cmMechFormula');
+        if (fEl) fEl.innerHTML = texToHtml(mech.formulaLatex, false);
+        setVal('cmMechBody', mech.body);
+      }
+      evaluateActiveMission();
+    }
 
     const missionHudEl = document.getElementById('cmMissionHud');
     const missionOpen = Boolean(activeMissionId && missionHudEl && !missionHudEl.hidden);
     if (mechBar) mechBar.hidden = missionOpen || !state.layers.showMechBar || state.activeMode === 'charts';
 
+    // Keep open QuickBar slider & readout synced when state changes externally
+    if (quickBarOpen) {
+      const qMap = [
+        ['qbEta', 'qbEtaVal', state.eta, (v) => v.toFixed(2)],
+        ['qbQ', 'qbQVal', state.massRatioQ, (v) => v.toFixed(3)],
+        ['qbInc', 'qbIncVal', state.elemIncDeg, (v) => `${Math.round(v)}°`],
+        ['qbMu', 'qbMuVal', state.cr3bpMu, (v) => v.toFixed(3)],
+        ['qbRd', 'qbRdVal', state.rocheDistanceRp, (v) => `${v.toFixed(2)} R`],
+        ['qbAlt', 'qbAltVal', state.satAltitudeKm, (v) => `${Math.round(v)} km`],
+        ['qbRp', 'qbRpVal', state.gaRpRadii, (v) => `${v.toFixed(1)} R`]
+      ];
+      for (const [id, vid, val, fmt] of qMap) {
+        const qe = document.getElementById(id);
+        if (qe && document.activeElement !== qe) qe.value = String(val);
+        const qv = document.getElementById(vid);
+        if (qv) qv.textContent = fmt(val);
+      }
+    }
+
     syncAllSliderFills();
 
     if (dockStatus) {
       if (sub === '1A') dockStatus.textContent = `η ${conic.eta.toFixed(2)} • e ${conic.e.toFixed(2)}`;
-      else if (sub === '1B') dockStatus.textContent = conic.isBound ? `⟨K⟩ ${conic.virialAvgK.toFixed(0)} • E ${conic.specEnergyKm2S2.toFixed(0)}` : `v∞ ${conic.vInfKms.toFixed(1)} km/s`;
-      else if (sub === '2A') dockStatus.textContent = `q ${tb.q.toFixed(3)} • a₁ ${tb.a1Au.toFixed(2)} AU`;
+      else if (sub === '1B') dockStatus.textContent = conic.isClosedBoundOrbit ? `⟨K⟩ ${conic.virialAvgK.toFixed(0)} • E ${conic.specEnergyKm2S2.toFixed(0)}` : `ε ${conic.specEnergyKm2S2.toFixed(1)}`;
+      else if (sub === '2A') dockStatus.textContent = `q ${tb.q.toFixed(3)} • v₂ ${tb.v2Kms.toFixed(2)} km/s`;
       else if (sub === '2B') dockStatus.textContent = `i ${Math.round(el.iDeg)}° • e ${el.e.toFixed(2)}`;
-      else if (sub === '3A') dockStatus.textContent = `μ ${lg.mu.toFixed(3)} • ${lg.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'}`;
+      else if (sub === '3A') dockStatus.textContent = `μ ${lg.mu.toFixed(3)} • ${disp.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'}`;
       else if (sub === '3B') dockStatus.textContent = `d ${rc.distanceRp.toFixed(2)} R • ${rc.disruptionLabelTh}`;
       else if (sub === '4A') dockStatus.textContent = `P ${sat.periodHr.toFixed(2)} ชม. • v ${sat.vPeriKms.toFixed(1)} km/s`;
       else dockStatus.textContent = `ΔV ${ga.deltaVHelioKms >= 0 ? '+' : ''}${ga.deltaVHelioKms.toFixed(1)} km/s`;
     }
-
-    evaluateActiveMission();
   }
 
   function renderSubViewBar() {
@@ -422,7 +537,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     subViewBar.hidden = list.length === 0 || state.activeMode === 'charts';
     const cur = getActiveParamSubview(state);
     subViewBar.innerHTML = list.map((sv) =>
-      `<button type="button" class="pl-chip-btn${sv.key === cur ? ' is-active' : ''}" data-sub-btn="${sv.key}" aria-pressed="${sv.key === cur}">${sv.label}</button>`
+      `<button type="button" class="pl-chip-btn${sv.key === cur ? ' is-active' : ''}" data-sub-btn="${sv.key}" data-subview="${sv.key}" aria-pressed="${sv.key === cur}">${sv.label}</button>`
     ).join('');
     subViewBar.querySelectorAll('[data-sub-btn]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -466,7 +581,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     state.activeMode = mode;
     const isCharts = mode === 'charts';
     document.body.classList.toggle('is-charts-mode', isCharts);
-    if (panelStage) panelStage.hidden = isCharts;
+    if (panelStage) panelStage.hidden = isCharts && !state.splitActive;
     if (panelCharts) panelCharts.hidden = !isCharts && !state.splitActive;
     if (isCharts && quickBarOpen) setQuickBarOpen(false);
     document.querySelectorAll('[data-mode]').forEach((btn) => {
@@ -482,6 +597,25 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     updateReadoutsAndHud();
     invalidateMetrics();
     renderFrame();
+  }
+
+  function expandForPatch(patch) {
+    if (!patch || !goldenUx?.expandAdvancedFor) return;
+    const map = {
+      gammaDeg: '1A',
+      twoBodyEcc: '2A',
+      elemA: '2B', elemRaanDeg: '2B', elemArgpDeg: '2B',
+      rocheRhoRatio: '3B',
+      satEcc: '4A', satIncDeg: '4A', satPlaneChangeDeg: '4A', transferRatio: '4A',
+      gaVInfKms: '4B'
+    };
+    const groups = new Set();
+    for (const k of Object.keys(patch)) {
+      if (map[k]) groups.add(map[k]);
+    }
+    if (groups.size) {
+      groups.forEach((g) => goldenUx.expandAdvancedFor(g));
+    }
   }
 
   function renderMissionsAndScenarios() {
@@ -501,6 +635,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
           activeMissionId = id;
           missionAttempts = 0;
           missionHintViewed = false;
+          lastMissionSig = '';
           if (tipEl) tipEl.hidden = true;
           if (window.innerWidth < 1100 && miniCard) {
             miniCard.classList.add('is-collapsed');
@@ -514,11 +649,8 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
             setMode(state.activeMode);
           }
           const hud = document.getElementById('cmMissionHud');
-          if (mechBar) {
-            delete mechBar.dataset.hiddenByMission;
-            mechBar.hidden = false;
-          }
           if (hud) hud.hidden = false;
+          if (mechBar) mechBar.hidden = true;
           document.getElementById('cmMissionHudHint')?.setAttribute('hidden', '');
           document.getElementById('cmMissionHudExplain')?.setAttribute('hidden', '');
           const sb = document.getElementById('cmMissionSolveBtn');
@@ -539,6 +671,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
           const sc = QUICK_SCENARIOS.find((x) => x.id === btn.getAttribute('data-scenario-id'));
           if (!sc) return;
           Object.assign(state, sc.patch);
+          expandForPatch(sc.patch);
           setMode(state.activeMode);
           renderFrame();
         });
@@ -553,6 +686,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     if (!m) return;
     const res = evaluateMission(m.id, state);
     const passCount = res.results.filter((r) => r.pass).length;
+    const sig = `${m.id}|${passCount}|${res.results.map((r) => r.pass ? 1 : 0).join('')}|${res.completed ? 1 : 0}`;
+    if (sig === lastMissionSig) return;
+    lastMissionSig = sig;
     const tEl = document.getElementById('cmMissionHudTitle');
     const bEl = document.getElementById('cmMissionHudBadge');
     const gEl = document.getElementById('cmMissionHudGoal');
@@ -610,7 +746,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       state.gaProgress = (state.gaProgress + dtSec * 0.28 * mult) % 1;
     }
 
-    updateReadoutsAndHud();
+    updateReadoutsAndHud({ fromAnimation: true });
     renderFrame();
     rafId = requestAnimationFrame(stepAnimation);
   }
@@ -663,8 +799,23 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   bindRange('slSatEcc', 'satEcc');
   bindRange('slSatInc', 'satIncDeg');
   bindRange('slSatDi', 'satPlaneChangeDeg');
+  bindRange('slTransferRatio', 'transferRatio');
   bindRange('slGaRp', 'gaRpRadii');
   bindRange('slGaVInf', 'gaVInfKms');
+
+  // Auto-switch active subview when "เปิดทุกตัวแปร" is enabled and user tweaks another group
+  const sbEl = document.getElementById('controlSidebar');
+  sbEl?.addEventListener('input', (e) => {
+    const chkAll = document.getElementById('chkShowAllParams');
+    if (!chkAll?.checked) return;
+    const grp = e.target?.closest?.('[data-param-subview]');
+    const targetSub = grp?.getAttribute('data-param-subview');
+    if (!targetSub || state.activeMode === 'charts' || targetSub === getActiveParamSubview(state)) return;
+    const targetMode = `mode${targetSub[0]}`;
+    state[`${targetMode}SubView`] = targetSub;
+    if (state.activeMode !== targetMode) setMode(targetMode);
+    else { renderSubViewBar(); renderFrame(); }
+  });
 
   document.getElementById('selGaPlanet')?.addEventListener('change', (e) => {
     state.gaPlanetId = e.target.value;
@@ -686,9 +837,17 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   document.querySelectorAll('[data-chart-param]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.chartParamSub = btn.getAttribute('data-chart-param');
+      if (state.chartParamSub === '3A' || state.chartParamSub === '3B') state.chart3Sub = state.chartParamSub;
       document.querySelectorAll('[data-chart-param]').forEach((b) => b.classList.toggle('is-active', b === btn));
       syncParamGroups();
       renderFrame();
+    });
+  });
+  document.querySelectorAll('[data-chart3]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.chart3Sub = btn.getAttribute('data-chart3');
+      syncChart3Ui();
+      renderLiveCharts(state, isDarkMode());
     });
   });
 
@@ -700,6 +859,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const pr = TWO_BODY_PRESETS[id];
     if (!pr) return;
     state.twoBodyPresetId = id; state.massRatioQ = pr.q; state.twoBodyEcc = pr.e;
+    expandForPatch({ twoBodyEcc: pr.e });
     noteAttempt(); updateReadoutsAndHud(); renderFrame();
   }));
   document.querySelectorAll('[data-cr-preset]').forEach((b) => b.addEventListener('click', () => {
@@ -720,6 +880,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const pr = SATELLITE_PRESETS[id];
     if (!pr) return;
     state.satPresetId = id; state.satAltitudeKm = pr.altitudeKm; state.satEcc = pr.ecc; state.satIncDeg = pr.incDeg;
+    expandForPatch({ satEcc: pr.ecc, satIncDeg: pr.incDeg });
     noteAttempt(); updateReadoutsAndHud(); renderFrame();
   }));
   document.querySelectorAll('[data-ga-side]').forEach((b) => b.addEventListener('click', () => {
@@ -751,12 +912,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   };
   const setMechBarVisible = (val) => {
     state.layers.showMechBar = Boolean(val);
-    const c1 = document.getElementById('chkShowMechBar');
-    const c2 = document.getElementById('popShowMechBar');
-    const tb = document.getElementById('cmMechToggleBtn');
-    if (c1) c1.checked = state.layers.showMechBar;
-    if (c2) c2.checked = state.layers.showMechBar;
-    if (tb) tb.setAttribute('aria-pressed', String(state.layers.showMechBar));
+    syncLayerCheckboxes();
     updateReadoutsAndHud();
   };
   bindDualCheck('chkTrueScale', 'popTrueScale', (v) => { state.trueScale = v; });
@@ -770,6 +926,29 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     state.speedIdx = (state.speedIdx + 1) % SPEEDS.length;
     speedBtn.textContent = `${SPEEDS[state.speedIdx]}×`;
   });
+
+  const setSplitActive = (on) => {
+    state.splitActive = Boolean(on && window.innerWidth >= 1100);
+    document.body.classList.toggle('pl-split-active', state.splitActive);
+    if (state.splitActive && sbEl?.classList.contains('is-open')) {
+      document.getElementById('ggSidebarCloseBtn')?.click();
+    }
+    if (splitBtn) {
+      splitBtn.setAttribute('aria-pressed', String(state.splitActive));
+      splitBtn.textContent = state.splitActive ? 'ปิดคู่' : 'ขยาย';
+    }
+    if (panelCharts) panelCharts.hidden = !state.splitActive && state.activeMode !== 'charts';
+    if (panelStage) panelStage.hidden = state.activeMode === 'charts' && !state.splitActive;
+    invalidateMetrics();
+    resizeCanvas();
+    renderFrame();
+  };
+  splitBtn?.addEventListener('click', () => setSplitActive(!state.splitActive));
+
+  const splitMq = typeof window !== 'undefined' ? window.matchMedia?.('(min-width: 1100px)') : null;
+  const onSplitMq = (ev) => { if (!ev.matches && state.splitActive) setSplitActive(false); };
+  splitMq?.addEventListener?.('change', onSplitMq);
+
   document.getElementById('cmResetBtn')?.addEventListener('click', () => {
     setPlaying(false);
     stopDamp();
@@ -780,6 +959,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const keepSub4 = state.mode4SubView;
     const keepChartParam = state.chartParamSub;
     const keepView = state.viewMode;
+    if (state.splitActive) setSplitActive(false);
     Object.assign(state, createInitialState(), {
       activeMode: keepMode,
       mode1SubView: keepSub1,
@@ -791,9 +971,13 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     });
     if (speedBtn) speedBtn.textContent = `${SPEEDS[state.speedIdx]}×`;
     if (activeMissionId) clearMissionAssisted(LAB_KEY, activeMissionId);
+    lastMechSig = '';
+    lastMissionSig = '';
+    syncLayerCheckboxes();
     syncViewModeUi();
     syncParamGroups();
     renderSubViewBar();
+    if (quickBarOpen) renderQuickBar();
     updateReadoutsAndHud();
     renderFrame();
   });
@@ -805,20 +989,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const h = document.getElementById('cmMissionHud');
     if (h) h.hidden = true;
     state.layers.showMechBar = true;
-    const c1 = document.getElementById('chkShowMechBar');
-    const c2 = document.getElementById('popShowMechBar');
-    if (c1) c1.checked = true;
-    if (c2) c2.checked = true;
-    if (mechBar) {
-      delete mechBar.dataset.hiddenByMission;
-      mechBar.hidden = state.activeMode === 'charts';
-    }
+    syncLayerCheckboxes();
+    lastMechSig = '';
     updateReadoutsAndHud();
-    queueMicrotask(() => {
-      if (mechBar && !activeMissionId) {
-        mechBar.hidden = !state.layers.showMechBar || state.activeMode === 'charts';
-      }
-    });
     renderFrame();
   });
   document.getElementById('cmMissionHintBtn')?.addEventListener('click', () => {
@@ -834,6 +1007,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     if (!m) return;
     markMissionAssisted(LAB_KEY, m.id);
     Object.assign(state, m.solvePatch);
+    expandForPatch(m.solvePatch);
     setMode(state.activeMode);
     renderFrame();
   });
@@ -842,22 +1016,8 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     miniUserToggled = true;
     miniCard?.classList.toggle('is-collapsed');
     syncMiniCollapseLabel();
-  });
-  const setSplitActive = (on) => {
-    state.splitActive = Boolean(on && window.innerWidth >= 1100);
-    document.body.classList.toggle('pl-split-active', state.splitActive);
-    if (splitBtn) {
-      splitBtn.setAttribute('aria-pressed', String(state.splitActive));
-      splitBtn.textContent = state.splitActive ? 'ปิดคู่' : 'ขยาย';
-    }
-    if (panelCharts) panelCharts.hidden = !state.splitActive && state.activeMode !== 'charts';
-    if (panelStage) panelStage.hidden = state.activeMode === 'charts' && !state.splitActive;
-    invalidateMetrics();
-    resizeCanvas();
     renderFrame();
-    if (state.splitActive) renderLiveCharts(state, isDarkMode());
-  };
-  splitBtn?.addEventListener('click', () => setSplitActive(!state.splitActive));
+  });
 
   displayBtn?.addEventListener('click', () => {
     const open = displayPop.hidden;
@@ -867,6 +1027,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   document.getElementById('cmDisplayCloseBtn')?.addEventListener('click', () => {
     displayPop.hidden = true;
     displayBtn?.setAttribute('aria-expanded', 'false');
+    displayBtn?.focus?.();
   });
   document.addEventListener('pointerdown', (e) => {
     if (!displayPop || displayPop.hidden) return;
@@ -874,15 +1035,23 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     displayPop.hidden = true;
     displayBtn?.setAttribute('aria-expanded', 'false');
   });
+  // Capture-phase Escape handler closing topmost layer only with focus restoration
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    const pop = document.getElementById('cmTermPopover');
+    if (pop && !pop.hidden) return; // let physics-lab-shell handle glossary popover first
     if (displayPop && !displayPop.hidden) {
+      e.stopImmediatePropagation();
       displayPop.hidden = true;
       displayBtn?.setAttribute('aria-expanded', 'false');
+      displayBtn?.focus?.();
       return;
     }
-    if (state.splitActive) setSplitActive(false);
-  });
+    if (state.splitActive) {
+      e.stopImmediatePropagation();
+      setSplitActive(false);
+    }
+  }, true);
   document.getElementById('openGuideBtn')?.addEventListener('click', () => document.getElementById('guideDialog')?.showModal?.());
   document.getElementById('closeGuideBtn')?.addEventListener('click', () => document.getElementById('guideDialog')?.close?.());
   document.getElementById('cmTipCloseBtn')?.addEventListener('click', () => {
@@ -904,31 +1073,56 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const sub = getActiveParamSubview(state);
     let html = '';
     if (sub === '1A' || sub === '1B') {
-      html = `<div class="pl-quick-item"><label for="qbEta">อัตราส่วน η <strong>${state.eta.toFixed(2)}</strong></label><input type="range" id="qbEta" min="0.4" max="2.0" step="0.01" value="${state.eta}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbEta">อัตราส่วน η <strong id="qbEtaVal">${state.eta.toFixed(2)}</strong></label><input type="range" id="qbEta" min="0.4" max="2.0" step="0.01" value="${state.eta}"></div>`;
     } else if (sub === '2A') {
-      html = `<div class="pl-quick-item"><label for="qbQ">อัตราส่วนมวล q <strong>${state.massRatioQ.toFixed(3)}</strong></label><input type="range" id="qbQ" min="0.01" max="1.0" step="0.005" value="${state.massRatioQ}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbQ">อัตราส่วนมวล q <strong id="qbQVal">${state.massRatioQ.toFixed(3)}</strong></label><input type="range" id="qbQ" min="0.01" max="1.0" step="0.005" value="${state.massRatioQ}"></div>`;
     } else if (sub === '2B') {
-      html = `<div class="pl-quick-item"><label for="qbInc">มุมเอียง i <strong>${Math.round(state.elemIncDeg)}°</strong></label><input type="range" id="qbInc" min="0" max="180" step="1" value="${state.elemIncDeg}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbInc">มุมเอียง i <strong id="qbIncVal">${Math.round(state.elemIncDeg)}°</strong></label><input type="range" id="qbInc" min="0" max="180" step="1" value="${state.elemIncDeg}"></div>`;
     } else if (sub === '3A') {
-      html = `<div class="pl-quick-item"><label for="qbMu">พารามิเตอร์ μ <strong>${state.cr3bpMu.toFixed(3)}</strong></label><input type="range" id="qbMu" min="0.005" max="0.08" step="0.001" value="${state.cr3bpMu}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbMu">พารามิเตอร์ μ <strong id="qbMuVal">${state.cr3bpMu.toFixed(3)}</strong></label><input type="range" id="qbMu" min="0.005" max="0.08" step="0.001" value="${state.cr3bpMu}"></div>`;
     } else if (sub === '3B') {
-      html = `<div class="pl-quick-item"><label for="qbRd">ระยะห่าง d <strong>${state.rocheDistanceRp.toFixed(2)} R</strong></label><input type="range" id="qbRd" min="1.2" max="4.2" step="0.05" value="${state.rocheDistanceRp}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbRd">ระยะห่าง d <strong id="qbRdVal">${state.rocheDistanceRp.toFixed(2)} R</strong></label><input type="range" id="qbRd" min="1.2" max="4.2" step="0.05" value="${state.rocheDistanceRp}"></div>`;
     } else if (sub === '4A') {
-      html = `<div class="pl-quick-item"><label for="qbAlt">ความสูง h <strong>${Math.round(state.satAltitudeKm)} km</strong></label><input type="range" id="qbAlt" min="250" max="40000" step="100" value="${state.satAltitudeKm}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbAlt">ความสูง h <strong id="qbAltVal">${Math.round(state.satAltitudeKm)} km</strong></label><input type="range" id="qbAlt" min="250" max="40000" step="100" value="${state.satAltitudeKm}"></div>`;
     } else {
-      html = `<div class="pl-quick-item"><label for="qbRp">ระยะเฉียด r<sub>p</sub> <strong>${state.gaRpRadii.toFixed(1)} R</strong></label><input type="range" id="qbRp" min="1.4" max="8.0" step="0.1" value="${state.gaRpRadii}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbRp">ระยะเฉียด r<sub>p</sub> <strong id="qbRpVal">${state.gaRpRadii.toFixed(1)} R</strong></label><input type="range" id="qbRp" min="1.4" max="8.0" step="0.1" value="${state.gaRpRadii}"></div>`;
     }
     html += `<button type="button" class="pl-quick-sheet-btn" id="qbAllBtn">ปรับค่าทั้งหมด</button>`;
     quickBar.innerHTML = html;
+    // Keep open QuickBar slider & readout synced when state changes externally
+    if (quickBarOpen) {
+      const qMap = [
+        ['qbEta', 'qbEtaVal', state.eta, (v) => v.toFixed(2)],
+        ['qbQ', 'qbQVal', state.massRatioQ, (v) => v.toFixed(3)],
+        ['qbInc', 'qbIncVal', state.elemIncDeg, (v) => `${Math.round(v)}°`],
+        ['qbMu', 'qbMuVal', state.cr3bpMu, (v) => v.toFixed(3)],
+        ['qbRd', 'qbRdVal', state.rocheDistanceRp, (v) => `${v.toFixed(2)} R`],
+        ['qbAlt', 'qbAltVal', state.satAltitudeKm, (v) => `${Math.round(v)} km`],
+        ['qbRp', 'qbRpVal', state.gaRpRadii, (v) => `${v.toFixed(1)} R`]
+      ];
+      for (const [id, vid, val, fmt] of qMap) {
+        const qe = document.getElementById(id);
+        if (qe && document.activeElement !== qe) qe.value = String(val);
+        const qv = document.getElementById(vid);
+        if (qv) qv.textContent = fmt(val);
+      }
+    }
+
     syncAllSliderFills();
-    const bind = (id, fn) => document.getElementById(id)?.addEventListener('input', (e) => { fn(Number(e.target.value)); noteAttempt(); updateReadoutsAndHud(); renderFrame(); });
-    bind('qbEta', (v) => { state.eta = v; });
-    bind('qbQ', (v) => { state.massRatioQ = v; });
-    bind('qbInc', (v) => { state.elemIncDeg = v; });
-    bind('qbMu', (v) => { state.cr3bpMu = v; });
-    bind('qbRd', (v) => { state.rocheDistanceRp = v; });
-    bind('qbAlt', (v) => { state.satAltitudeKm = v; });
-    bind('qbRp', (v) => { state.gaRpRadii = v; });
+    const bind = (id, valId, fmt, fn) => document.getElementById(id)?.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      fn(v);
+      const ve = document.getElementById(valId);
+      if (ve) ve.textContent = fmt(v);
+      noteAttempt(); updateReadoutsAndHud(); renderFrame();
+    });
+    bind('qbEta', 'qbEtaVal', (v) => v.toFixed(2), (v) => { state.eta = v; });
+    bind('qbQ', 'qbQVal', (v) => v.toFixed(3), (v) => { state.massRatioQ = v; });
+    bind('qbInc', 'qbIncVal', (v) => `${Math.round(v)}°`, (v) => { state.elemIncDeg = v; });
+    bind('qbMu', 'qbMuVal', (v) => v.toFixed(3), (v) => { state.cr3bpMu = v; });
+    bind('qbRd', 'qbRdVal', (v) => `${v.toFixed(2)} R`, (v) => { state.rocheDistanceRp = v; });
+    bind('qbAlt', 'qbAltVal', (v) => `${Math.round(v)} km`, (v) => { state.satAltitudeKm = v; });
+    bind('qbRp', 'qbRpVal', (v) => `${v.toFixed(1)} R`, (v) => { state.gaRpRadii = v; });
     document.getElementById('qbAllBtn')?.addEventListener('click', () => { setQuickBarOpen(false); goldenUx.openBottomSheet?.(); });
   }
 
@@ -943,9 +1137,14 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   }
   quickToggleBtn?.addEventListener('click', () => setQuickBarOpen(!quickBarOpen));
 
-  // Natural 1:1 turntable drag + ~160ms settle
+  // Natural 1:1 turntable drag + ~160ms settle + Compare-mode left-pane scoping
   let dragging = false; let lastX = 0; let lastY = 0; let lastMoveMs = 0;
   const stopDamp = () => { if (dampRafId) { cancelAnimationFrame(dampRafId); dampRafId = 0; dampLastMs = 0; } };
+  const isOver3DPane = (e) => {
+    if (state.viewMode !== 'compare' || !canvas) return true;
+    const r = canvas.getBoundingClientRect();
+    return (e.clientX - r.left) < r.width * 0.5;
+  };
   const stepDamp = (nowMs) => {
     const dt = dampLastMs ? Math.min(0.05, (nowMs - dampLastMs) / 1000) : 0.016;
     dampLastMs = nowMs;
@@ -958,7 +1157,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     dampRafId = requestAnimationFrame(stepDamp);
   };
   canvas?.addEventListener('pointerdown', (e) => {
-    if (state.viewMode === 'diagram' || webglFellBack) return;
+    if (state.viewMode === 'diagram' || webglFellBack || !isOver3DPane(e)) return;
     stopDamp(); velYaw = 0; velPitch = 0;
     dragging = true; lastX = e.clientX; lastY = e.clientY; lastMoveMs = performance.now();
     canvas.setPointerCapture?.(e.pointerId);
@@ -984,54 +1183,67 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   canvas?.addEventListener('pointerup', endDrag);
   canvas?.addEventListener('pointercancel', endDrag);
   canvas?.addEventListener('wheel', (e) => {
-    if (state.viewMode === 'diagram' || webglFellBack) return;
+    if (state.viewMode === 'diagram' || webglFellBack || !isOver3DPane(e)) return;
     e.preventDefault();
     cam.zoom = Math.max(0.55, Math.min(2.6, cam.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
     renderFrame();
   }, { passive: false });
 
+  // Keyboard accessibility on focused canvas
+  canvas?.addEventListener('keydown', (e) => {
+    if (e.key === ' ') { e.preventDefault(); setPlaying(!state.playing); return; }
+    if (state.viewMode === 'diagram' || webglFellBack) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); cam.yawDeg = ((cam.yawDeg - 8) % 360 + 360) % 360; renderFrame(); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); cam.yawDeg = (cam.yawDeg + 8) % 360; renderFrame(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cam.pitchDeg = Math.min(82, cam.pitchDeg + 6); renderFrame(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); cam.pitchDeg = Math.max(8, cam.pitchDeg - 6); renderFrame(); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); cam.zoom = Math.min(2.6, cam.zoom * 1.1); renderFrame(); }
+    else if (e.key === '-') { e.preventDefault(); cam.zoom = Math.max(0.55, cam.zoom * 0.9); renderFrame(); }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopDamp();
+  });
+
+  let resizeObs = null;
   if (typeof ResizeObserver !== 'undefined' && canvas?.parentElement) {
     let roRaf = 0;
-    new ResizeObserver(() => {
+    resizeObs = new ResizeObserver(() => {
       if (roRaf) return;
       roRaf = requestAnimationFrame(() => { roRaf = 0; invalidateMetrics(); resizeCanvas(); renderFrame(); });
-    }).observe(canvas.parentElement);
+    });
+    resizeObs.observe(canvas.parentElement);
   }
+  let themeObs = null;
   if (typeof MutationObserver !== 'undefined') {
-    new MutationObserver(() => { syncThemeMeta(); renderFrame(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-color-mode'] });
+    themeObs = new MutationObserver(() => { syncThemeMeta(); renderFrame(); });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-color-mode'] });
   }
 
-  // Desktop glossary popover positioning outside sidebar
-  const repositionGlossaryPopover = (trigEl) => {
-    const pop = document.getElementById('cmTermPopover');
-    if (!pop || pop.hidden || !trigEl) return;
-    const vw = window.innerWidth; const vh = window.innerHeight;
-    const popW = Math.min(320, vw - 20); const popH = pop.offsetHeight || 140;
-    const tRect = trigEl.getBoundingClientRect();
-    const sb = document.getElementById('controlSidebar');
-    if (vw >= 1024 && sb?.classList.contains('is-open') && sb.contains(trigEl)) {
-      const sbRect = sb.getBoundingClientRect();
-      pop.style.left = `${Math.round(Math.min(vw - popW - 10, sbRect.right + 12))}px`;
-      pop.style.top = `${Math.round(Math.max(12, Math.min(vh - popH - 12, tRect.top - 12)))}px`;
+  // Restore WebGL state cleanly on context restore
+  const offCtxRestore = onWebGLContextChange((ev) => {
+    if (ev === 'lost') disposeCelestial3D();
+    else if (ev === 'restored') {
+      webglFellBack = false;
+      document.documentElement.removeAttribute('data-webgl-fallback');
+      disposeCelestial3D();
+      syncViewModeUi();
+      renderFrame();
     }
-  };
-  ['click', 'pointerover', 'focusin'].forEach((ev) => {
-    document.addEventListener(ev, (e) => {
-      const trig = e.target?.closest?.('[data-term]');
-      if (trig) requestAnimationFrame(() => repositionGlossaryPopover(trig));
-    });
   });
 
   setCelestial3DRedrawCallback(() => renderFrame());
-  attachSharedLabControls({
+  setDiagram2DRedrawCallback(() => renderFrame());
+  sharedControls = attachSharedLabControls({
     labSlug: LAB_KEY,
     standaloneUrl: STANDALONE_URL,
     state,
     bridgeSchema: CM_BRIDGE_SCHEMA,
     isEmbed,
-    ids: { embedOpenBtn: 'cmEmbedOpenBtn' },
+    ids: { embedOpenBtn: 'cmEmbedOpenBtn', touchOrbitBtn: 'cmTouchOrbitBtn' },
     getActiveSubView: () => getActiveParamSubview(state),
-    renderDiagram2D: (c, w, h, s, opts) => renderDiagram2D(c, w, h, s, opts?.printWhite ? false : isDarkMode()),
+    // Exact 4-arg exportDiagramPng adapter (c, rect, s, opts)
+    renderDiagram2D: (c, rect, s, opts) => renderDiagram2D(c, rect.w, rect.h, s, opts?.printWhite ? false : isDarkMode(), { resetOverlays: false }),
     setPlaying,
     syncViewModeUi,
     updateHud: updateReadoutsAndHud,
@@ -1039,7 +1251,13 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     invalidateMetrics,
     onResize: () => { syncMiniCollapseForViewport(); resizeCanvas(); renderFrame(); },
     syncThemeMetaFn: syncThemeMeta,
-    dispose3D: () => { stopDamp(); disposeCelestial3D(); }
+    dispose3D: () => {
+      stopDamp();
+      resizeObs?.disconnect?.();
+      themeObs?.disconnect?.();
+      offCtxRestore?.();
+      disposeCelestial3D();
+    }
   });
 
   document.fonts?.ready?.then(() => renderFrame());
@@ -1051,6 +1269,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
 
   renderStaticMath(document);
   renderMissionsAndScenarios();
+  syncLayerCheckboxes();
   syncViewModeUi();
   setMode(state.activeMode);
+  if (parsedBridge.meta.play) setPlaying(true);
+  sharedControls?.notifyReady?.();
 }

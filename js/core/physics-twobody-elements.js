@@ -9,6 +9,7 @@ export const AU_KM = 149597870.7;
 export const YEAR_SEC = 365.256363 * 86400;
 export const GMSUN_AU3_YR2 = 4 * Math.PI * Math.PI;
 export const V_EARTH_KMS = 29.7847;
+export const G_SI = 6.67430e-11;
 
 export const TWO_BODY_PRESETS = Object.freeze({
   'earth-moon': {
@@ -16,53 +17,77 @@ export const TWO_BODY_PRESETS = Object.freeze({
     nameTh: 'โลก–ดวงจันทร์',
     m1Label: 'โลก',
     m2Label: 'ดวงจันทร์',
+    unitSystem: 'planet-moon',
+    m1Kg: 5.9722e24,
+    m2Kg: 7.342e22,
     m1Solar: 1.0,
     m2Solar: 0.0123,
     q: 0.0123,
-    aAu: 1.0,
-    e: 0.055,
+    aKm: 384400,
+    aAu: 384400 / 149597870.7,
+    primaryRadiusKm: 6371,
+    primaryRadiusFrac: 6371 / 384400,
+    e: 0.0549,
+    distanceUnitTh: 'พัน km',
+    periodUnitTh: 'วัน',
     primaryColor: '#38bdf8',
     secondaryColor: '#cbd5e1',
-    noteTh: 'จุดศูนย์กลางมวลอยู่ใต้ผิวโลก (~4,671 km จากใจกลางโลก)'
+    noteTh: 'จุดศูนย์กลางมวลอยู่ใต้ผิวโลก (~4,671 km จากใจกลางโลก < รัศมีโลก 6,371 km)'
   },
   'pluto-charon': {
     id: 'pluto-charon',
     nameTh: 'พลูโต–คารอน',
     m1Label: 'พลูโต',
     m2Label: 'คารอน',
+    unitSystem: 'planet-moon',
+    m1Kg: 1.303e22,
+    m2Kg: 1.586e21,
     m1Solar: 1.0,
     m2Solar: 0.1218,
     q: 0.1218,
-    aAu: 1.4,
-    e: 0.08,
+    aKm: 19591,
+    aAu: 19591 / 149597870.7,
+    primaryRadiusKm: 1188.3,
+    primaryRadiusFrac: 1188.3 / 19591,
+    e: 0.0002,
+    distanceUnitTh: 'พัน km',
+    periodUnitTh: 'วัน',
     primaryColor: '#d6bcfa',
     secondaryColor: '#94a3b8',
-    noteTh: 'จุดศูนย์กลางมวลอยู่นอกผิวดาวพลูโต จึงเรียกว่าระบบดาวคู่แคระ'
+    noteTh: 'จุดศูนย์กลางมวลอยู่นอกผิวดาวพลูโต (~2,127 km > 1,188 km) จึงเป็นระบบดาวคู่แคระ'
   },
   'sirius-ab': {
     id: 'sirius-ab',
     nameTh: 'ซิริอัส A–B',
     m1Label: 'ซิริอัส A',
     m2Label: 'ซิริอัส B',
+    unitSystem: 'binary-star',
     m1Solar: 2.063,
     m2Solar: 1.018,
     q: 0.493,
-    aAu: 2.4,
+    aAu: 19.8,
+    primaryRadiusFrac: 0.05,
     e: 0.59,
+    distanceUnitTh: 'AU',
+    periodUnitTh: 'ปี',
     primaryColor: '#7dd3fc',
     secondaryColor: '#f8fafc',
-    noteTh: 'ดาวฤกษ์หลัก A คู่ดาวแคระขาว B มีความรีสูง (e = 0.59)'
+    noteTh: 'ดาวฤกษ์หลัก A คู่ดาวแคระขาว B มีความรีสูง (e = 0.59, คาบ ≈ 50 ปี)'
   },
   'equal-binary': {
     id: 'equal-binary',
     nameTh: 'ดาวคู่มวลเท่ากัน',
     m1Label: 'ดาว A',
     m2Label: 'ดาว B',
+    unitSystem: 'binary-star',
     m1Solar: 1.0,
     m2Solar: 1.0,
     q: 1.0,
     aAu: 2.0,
+    primaryRadiusFrac: 0.06,
     e: 0.30,
+    distanceUnitTh: 'AU',
+    periodUnitTh: 'ปี',
     primaryColor: '#fde047',
     secondaryColor: '#38bdf8',
     noteTh: 'มวลเท่ากัน (q = 1) ทำให้วงโคจรทั้งสองสมมาตรรอบจุดกึ่งกลาง'
@@ -91,24 +116,76 @@ export function solveKeplerE(meanAnomalyRad, ecc) {
  * Guarantees a1*M1 = a2*M2 and M1*r1 + M2*r2 = 0.
  */
 export function solveTwoBodySystem({
-  m1Solar = 1.0,
-  m2Solar = 0.5,
-  aAu = 2.0,
+  presetId = null,
+  m1Solar = null,
+  m2Solar = null,
+  aAu = null,
+  m1Kg = null,
+  aKm = null,
+  q: qOverride = null,
   e = 0.25,
   meanAnomalyDeg = 45,
   incDeg = 60
 } = {}) {
-  const M1 = Math.max(0.05, Number(m1Solar) || 1.0);
-  const M2 = Math.max(0.005, Number(m2Solar) || 0.5);
-  const Mtot = M1 + M2;
-  const q = M2 / M1;
-  const a = Math.max(0.2, Number(aAu) || 2.0);
+  const preset = presetId ? TWO_BODY_PRESETS[presetId] : null;
+  const isPlanetMoon = Boolean((m1Kg && aKm) || preset?.unitSystem === 'planet-moon');
   const ecc = Math.max(0, Math.min(0.88, Number(e) || 0));
   const iRad = Math.max(0, Math.min(90, Number(incDeg) ?? 60)) * DEG2RAD;
 
+  let M1; let M2; let Mtot; let q; let a; let periodYr; let periodDays; let vScaleBaseKms;
+  let a1Km = null; let a2Km = null; let unitSystem = 'binary-star'; let distanceUnitTh = 'AU';
+  let periodUnitTh = 'ปี'; let periodDisplay = 1; let a1Display = 0; let a2Display = 0;
+  let primaryRadiusFrac = preset?.primaryRadiusFrac ?? 0.10;
+  let barycenterExternal = false;
+
+  if (isPlanetMoon) {
+    unitSystem = 'planet-moon';
+    distanceUnitTh = 'พัน km';
+    periodUnitTh = 'วัน';
+    const mass1Kg = Math.max(1e18, Number(m1Kg ?? preset?.m1Kg) || 5.9722e24);
+    q = Math.max(0.001, Number(qOverride ?? (m2Solar && m1Solar ? m2Solar / m1Solar : preset?.q)) || 0.0123);
+    const mass2Kg = mass1Kg * q;
+    const totalKg = mass1Kg + mass2Kg;
+    const sepKm = Math.max(1000, Number(aKm ?? preset?.aKm) || 384400);
+    const sepM = sepKm * 1000;
+    const muM3S2 = G_SI * totalKg;
+    const periodSec = 2 * Math.PI * Math.sqrt((sepM * sepM * sepM) / muM3S2);
+    periodDays = periodSec / 86400;
+    periodYr = periodDays / 365.256363;
+    periodDisplay = periodDays;
+    a1Km = (mass2Kg / totalKg) * sepKm;
+    a2Km = (mass1Kg / totalKg) * sepKm;
+    a1Display = a1Km / 1000;
+    a2Display = a2Km / 1000;
+    M1 = mass1Kg / 1.98847e30;
+    M2 = mass2Kg / 1.98847e30;
+    Mtot = M1 + M2;
+    a = sepKm / AU_KM;
+    vScaleBaseKms = Math.sqrt(muM3S2 / sepM) / 1000;
+    barycenterExternal = preset?.primaryRadiusKm ? a1Km > preset.primaryRadiusKm : (a1Km / sepKm > primaryRadiusFrac);
+  } else {
+    M1 = Math.max(0.05, Number(m1Solar ?? preset?.m1Solar) || 1.0);
+    if (qOverride !== null && qOverride !== undefined && m2Solar === null) {
+      q = Math.max(0.005, Number(qOverride) || 0.5);
+      M2 = M1 * q;
+    } else {
+      M2 = Math.max(0.005, Number(m2Solar ?? preset?.m2Solar) || 0.5);
+      q = M2 / M1;
+    }
+    Mtot = M1 + M2;
+    a = Math.max(0.2, Number(aAu ?? preset?.aAu) || 2.0);
+    periodYr = Math.sqrt((a * a * a) / Mtot);
+    periodDays = periodYr * 365.256363;
+    periodDisplay = periodYr;
+    a1Display = (M2 / Mtot) * a;
+    a2Display = (M1 / Mtot) * a;
+    vScaleBaseKms = V_EARTH_KMS * Math.sqrt(Mtot / a);
+    // Schematic primary radius fraction threshold 0.10*a (or q >= 0.11)
+    barycenterExternal = (M2 / Mtot) > 0.10 || q >= 0.11;
+  }
+
   const a1 = (M2 / Mtot) * a;
   const a2 = (M1 / Mtot) * a;
-  const periodYr = Math.sqrt((a * a * a) / Mtot);
 
   const mRad = meanAnomalyDeg * DEG2RAD;
   const E = solveKeplerE(mRad, ecc);
@@ -116,33 +193,48 @@ export function solveTwoBodySystem({
     Math.sqrt(1 + ecc) * Math.sin(E * 0.5),
     Math.sqrt(1 - ecc) * Math.cos(E * 0.5)
   );
-  const rAu = a * (1 - ecc * Math.cos(E));
+  const rNormA = 1 - ecc * Math.cos(E);
+  const rAu = a * rNormA;
+  const rDisplay = isPlanetMoon ? (rNormA * (aKm ?? preset?.aKm ?? 384400)) / 1000 : rAu;
 
   // Relative vector r = r2 - r1
   const rx = rAu * Math.cos(nuRad);
   const ry = rAu * Math.sin(nuRad);
+  const rxNorm = rNormA * Math.cos(nuRad);
+  const ryNorm = rNormA * Math.sin(nuRad);
 
   const r1 = { x: -(M2 / Mtot) * rx, y: -(M2 / Mtot) * ry };
   const r2 = { x: (M1 / Mtot) * rx, y: (M1 / Mtot) * ry };
+  const r1Norm = { x: -(M2 / Mtot) * rxNorm, y: -(M2 / Mtot) * ryNorm };
+  const r2Norm = { x: (M1 / Mtot) * rxNorm, y: (M1 / Mtot) * ryNorm };
 
-  // Relative orbital speed (km/s) via vis-viva
-  const vRelKms = V_EARTH_KMS * Math.sqrt(Mtot * (2 / rAu - 1 / a));
+  // Relative orbital speed (km/s) via vis-viva: v = vCirc(a) * sqrt(2/rNorm - 1)
+  const vRelKms = vScaleBaseKms * Math.sqrt(Math.max(0, 2 / Math.max(1e-6, rNormA) - 1));
   const v1Kms = (M2 / Mtot) * vRelKms;
   const v2Kms = (M1 / Mtot) * vRelKms;
 
   // Radial velocity along +Y line of sight tilted by inclination i
-  const pAu = a * (1 - ecc * ecc);
-  const vScaleKms = V_EARTH_KMS * Math.sqrt(Mtot / Math.max(1e-6, pAu));
+  const pNorm = Math.max(1e-6, 1 - ecc * ecc);
+  const vScaleKms = vScaleBaseKms / Math.sqrt(pNorm);
   const vRelX = -vScaleKms * Math.sin(nuRad);
   const vRelY = vScaleKms * (ecc + Math.cos(nuRad));
 
   const vr1Kms = -(M2 / Mtot) * vRelY * Math.sin(iRad);
   const vr2Kms = (M1 / Mtot) * vRelY * Math.sin(iRad);
 
-  // Whether barycenter lies outside primary star (using schematic primary radius fraction 0.14*a)
-  const barycenterExternal = a1 > 0.10 * a || q >= 0.11;
-
   return {
+    unitSystem,
+    distanceUnitTh,
+    periodUnitTh,
+    periodDisplay,
+    periodDays,
+    periodYr,
+    a1Display,
+    a2Display,
+    a1Km,
+    a2Km,
+    rDisplay,
+    primaryRadiusFrac,
     m1Solar: M1,
     m2Solar: M2,
     totalMassSolar: Mtot,
@@ -152,13 +244,15 @@ export function solveTwoBodySystem({
     a2Au: a2,
     e: ecc,
     incDeg,
-    periodYr,
     meanAnomalyDeg,
     nuRad,
     nuDeg: ((nuRad * RAD2DEG) % 360 + 360) % 360,
     rAu,
+    rNormA,
     r1,
     r2,
+    r1Norm,
+    r2Norm,
     vRelKms,
     v1Kms,
     v2Kms,
@@ -181,14 +275,16 @@ export function sampleTwoBodyRadialVelocityCurve(params, steps = 120) {
       phaseDeg,
       vr1Kms: s.vr1Kms,
       vr2Kms: s.vr2Kms,
-      rAu: s.rAu
+      rAu: s.rAu,
+      rDisplay: s.rDisplay,
+      distanceUnitTh: s.distanceUnitTh
     });
   }
   return pts;
 }
 
 /**
- * Classical 3-1-3 Euler transformation R_z(-Omega) R_x(-i) R_z(-omega)
+ * Classical 3-1-3 active Euler transformation R_z(+Omega) R_x(+i) R_z(+omega)
  * transforming perifocal coordinates into inertial reference frame (X, Y, Z).
  * Strictly preserves |r_eci| === r to machine precision.
  */

@@ -17,7 +17,7 @@
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
   <link rel="stylesheet" href="./share/aurora-shell.css?v=13">
   <link rel="stylesheet" href="./share/physics-lab-shell.css?v=13">
-  <link rel="stylesheet" href="./styles/main.css?v=1">
+  <link rel="stylesheet" href="./styles/main.css?v=2">
 </head>
 
 <body class="pl-stage-view">
@@ -177,6 +177,7 @@
               <button type="button" class="pl-seg-btn is-active" data-chart-param="1A">ศักย์</button>
               <button type="button" class="pl-seg-btn" data-chart-param="2A">สองมวล</button>
               <button type="button" class="pl-seg-btn" data-chart-param="3A">ลากรองจ์</button>
+              <button type="button" class="pl-seg-btn" data-chart-param="3B">โรช</button>
               <button type="button" class="pl-seg-btn" data-chart-param="4A">ดาวเทียม</button>
             </div>
           </div>
@@ -188,7 +189,7 @@
               <button type="button" class="cm-jump-btn" data-eta-jump="0.80">ตกกระทบ</button>
               <button type="button" class="cm-jump-btn" data-eta-jump="1.00">วงกลม</button>
               <button type="button" class="cm-jump-btn" data-eta-jump="1.22">วงรี</button>
-              <button type="button" class="cm-jump-btn" data-eta-jump="1.414">หลุดพ้น</button>
+              <button type="button" class="cm-jump-btn" data-eta-jump="1.414214">หลุดพ้น</button>
               <button type="button" class="cm-jump-btn" data-eta-jump="1.70">ไฮเปอร์โบลา</button>
             </div>
             <div class="pl-field">
@@ -347,7 +348,7 @@
             </div>
             <div class="cm-readout-pill" id="cm4AReadout">P = 1.54 ชม. • v = 7.67 km/s</div>
             <details class="pl-advanced-details" data-adv-group="4A">
-              <summary><span>+ ปัจจัยเพิ่มเติม (3)</span><span class="pl-adv-badge" hidden></span></summary>
+              <summary><span>+ ปัจจัยเพิ่มเติม (4)</span><span class="pl-adv-badge" hidden></span></summary>
               <div class="pl-advanced-body">
                 <div class="pl-field">
                   <div class="pl-field-head"><label for="slSatEcc">ความรีวงโคจร (e)</label><span class="pl-val" id="slSatEccVal">0.00</span></div>
@@ -361,6 +362,11 @@
                   <div class="pl-field-head"><label for="slSatDi">เปลี่ยนระนาบ Δi (°)</label><span class="pl-val" id="slSatDiVal">0°</span></div>
                   <input type="range" id="slSatDi" min="0" max="60" step="1" value="0">
                 </div>
+                <div class="pl-field">
+                  <div class="pl-field-head"><label for="slTransferRatio">อัตราส่วนโฮมันน์ r<sub>2</sub>/r<sub>1</sub></label><span class="pl-val" id="slTransferRatioVal">12.5×</span></div>
+                  <input type="range" id="slTransferRatio" min="2" max="25" step="0.5" value="12.5">
+                </div>
+                <div class="cm-readout-pill" id="cmHohmannCompareReadout">Bi-elliptic ประหยัดกว่าเมื่อ r₂/r₁ &gt; 11.94</div>
               </div>
             </details>
           </div>
@@ -501,7 +507,7 @@
           </div>
           <div class="pl-mini-actions">
             <button type="button" class="pl-mini-icon-btn pl-split-btn" id="cmSplitBtn" aria-pressed="false" title="ขยายดูกราฟแบบจอคู่ 50:50" aria-label="ขยายกราฟ">ขยาย</button>
-            <button type="button" class="pl-mini-icon-btn pl-mini-collapse-btn" id="cmMiniCollapseBtn" title="พับหรือกางกราฟจิ๋ว" aria-label="พับกราฟ">พับ</button>
+            <button type="button" class="pl-mini-icon-btn pl-mini-collapse-btn" id="cmMiniCollapseBtn" aria-expanded="true" title="พับหรือกางกราฟจิ๋ว" aria-label="พับกราฟ">พับ</button>
           </div>
         </div>
         <canvas id="cmMiniChartCanvas" class="pl-mini-chart-canvas"></canvas>
@@ -510,7 +516,7 @@
 
     <div class="pl-dock-wrap" id="cmControlDock">
       <div class="pl-dock" role="toolbar" aria-label="ควบคุมเวลาการจำลอง">
-        <button type="button" class="pl-dock-btn is-primary" id="cmPlayBtn" aria-label="เล่นหรือหยุดแอนิเมชัน" title="เล่น / หยุด">
+        <button type="button" class="pl-dock-btn is-primary" id="cmPlayBtn" aria-pressed="false" aria-label="เล่นหรือหยุดแอนิเมชัน" title="เล่น / หยุด">
           <svg class="pl-icon-play" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M8 5v14l11-7Z"></path>
           </svg>
@@ -521,6 +527,7 @@
         <button type="button" class="pl-dock-btn" id="cmSpeedBtn" title="เปลี่ยนความเร็วภาพช้า">1×</button>
         <button type="button" class="pl-dock-btn" id="cmResetBtn">รีเซ็ต</button>
         <button type="button" class="pl-dock-btn pl-quick-toggle" id="cmQuickToggleBtn" aria-expanded="false" title="เปิดหรือปิดแถบปรับค่าด่วน">ปรับค่า</button>
+        <button type="button" class="pl-dock-btn gg-touch-orbit-btn" id="cmTouchOrbitBtn" aria-pressed="false" hidden>หมุนกล้อง</button>
         <span class="pl-dock-status" id="cmDockStatus">η 0.92 • e 0.15</span>
       </div>
     </div>
@@ -543,19 +550,25 @@
         <article class="pl-chart-card">
           <h2>ความเร็วแนวเล็งระบบสองมวล &amp; ระยะห่าง</h2>
           <div class="chart-formula" data-latex="v_{r,1} M_1 + v_{r,2} M_2 = 0">v<sub>r1</sub>M<sub>1</sub> + v<sub>r2</sub>M<sub>2</sub> = 0</div>
-          <p>เส้นทึบ = ความเร็วแนวเล็ง v<sub>r1</sub>, v<sub>r2</sub> (km/s) • เส้นประ = ระยะห่าง r (AU, แกนขวา)</p>
+          <p id="cmChart2Desc">เส้นทึบ = ความเร็วแนวเล็ง v<sub>r1</sub>, v<sub>r2</sub> (km/s) • เส้นประ = ระยะห่าง r (พัน km, แกนขวา)</p>
           <canvas id="cmChartTwoBody" class="pl-chart-canvas"></canvas>
         </article>
         <article class="pl-chart-card">
-          <h2>ศักย์โรชตามแนว L3–L1–L2 &amp; แรงไทดัล</h2>
-          <div class="chart-formula" data-latex="Φ_{\text{eff}}(x) = -\frac{1-\mu}{r_1} - \frac{\mu}{r_2} - \frac{x^2}{2}">Φ<sub>eff</sub>(x) = −(1−μ)/r<sub>1</sub> − μ/r<sub>2</sub> − x²/2</div>
-          <p>เส้นทึบ = Φ<sub>eff</sub>(x) • เส้นประ = อัตราส่วนแรงไทดัลต่อแรงยึดตัว (แกนขวา)</p>
+          <div class="cm-chart3-head">
+            <h2 id="cmChart3Title">ศักย์โรชตามแนว L3–L1–L2</h2>
+            <div class="pl-seg cm-chart3-toggle" id="cmChart3Toggle" role="group" aria-label="เลือกกราฟ L1-L5 หรือ ขีดจำกัดโรช">
+              <button type="button" class="pl-seg-btn is-active" data-chart3="3A">L1–L5</button>
+              <button type="button" class="pl-seg-btn" data-chart3="3B">โรช</button>
+            </div>
+          </div>
+          <div class="chart-formula" id="cmChart3Formula" data-latex="Φ_{\text{eff}}(x) = -\frac{1-\mu}{r_1} - \frac{\mu}{r_2} - \frac{x^2}{2}">Φ<sub>eff</sub>(x) = −(1−μ)/r<sub>1</sub> − μ/r<sub>2</sub> − x²/2</div>
+          <p id="cmChart3Desc">เส้นทึบ = Φ<sub>eff</sub>(x/a) • เส้นประ = ระดับพลังงานวิกฤต L1</p>
           <canvas id="cmChartLagrange" class="pl-chart-canvas"></canvas>
         </article>
         <article class="pl-chart-card">
-          <h2>อัตราเร็วและคาบดาวเทียมรอบโลก</h2>
+          <h2>อัตราเร็วและคาบดาวเทียม (วงกลม e = 0)</h2>
           <div class="chart-formula" data-latex="v = \sqrt{\frac{\mu}{R_E+h}},\; P = 2\pi\sqrt{\frac{(R_E+h)^3}{\mu}}">v = √(μ/r), P = 2π√(r³/μ)</div>
-          <p>เส้นทึบ = อัตราเร็ว v (km/s) • เส้นประ = คาบ P (ชม., แกนขวาแสดง GEO 35,786 km)</p>
+          <p>เงื่อนไขวงโคจรวงกลม e = 0 • เส้นทึบ = อัตราเร็ว v (km/s) • เส้นประ = คาบ P (ชม., LEO/GPS/GEO)</p>
           <canvas id="cmChartSatellites" class="pl-chart-canvas"></canvas>
         </article>
       </div>
@@ -616,7 +629,7 @@
 
   <script type="module">
     import { initAuroraSidebar, toggleColorMode } from './share/aurora-sidebar.js?v=13';
-    import { initCelestialMechanicsApp } from './js/app.js?v=1';
+    import { initCelestialMechanicsApp } from './js/app.js?v=2';
     initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode });
   </script>
 </body>
