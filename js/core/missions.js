@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=3';
-import { solveTwoBodySystem } from './physics-twobody-elements.js?v=3';
-import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=3';
-import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=3';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=4';
+import { solveTwoBodySystem } from './physics-twobody-elements.js?v=4';
+import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=4';
+import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=4';
 
 export const DEFAULT_STATE = Object.freeze({
   activeMode: 'mode1',
@@ -36,7 +36,10 @@ export const DEFAULT_STATE = Object.freeze({
   cr3bpPresetId: 'unstable-pair',
   cr3bpMu: 0.055,
   cr3bpFrame: 'corotating',
+  cr3bpSurfaceMode: 'well',
+  cr3bpShowEquipotential: true,
   cr3bpPhaseRad: 0,
+  rochePrimaryId: 'saturn',
   rocheBodyType: 'rigid',
   rocheRhoRatio: 0.75,
   rocheDistanceRp: 2.6,

@@ -239,9 +239,48 @@ export function getCr3bpPresetDisplay(presetId, currentMu) {
   };
 }
 
+export const ROCHE_PRIMARY_PRESETS = Object.freeze({
+  saturn: {
+    id: 'saturn',
+    nameTh: 'ดาวเสาร์',
+    primaryRadiusKm: 58232,
+    rhoPrimary: 687,
+    defaultRhoRatio: 0.75,
+    hasRings: true,
+    noteTh: 'วงแหวนน้ำแข็งอยู่ในขีดจำกัดโรช'
+  },
+  jupiter: {
+    id: 'jupiter',
+    nameTh: 'ดาวพฤหัสบดี',
+    primaryRadiusKm: 69911,
+    rhoPrimary: 1326,
+    defaultRhoRatio: 1.45,
+    hasRings: false,
+    noteTh: 'ฉีกดาวหาง Shoemaker–Levy 9 ในปี 1992'
+  },
+  earth: {
+    id: 'earth',
+    nameTh: 'โลก',
+    primaryRadiusKm: 6371,
+    rhoPrimary: 5514,
+    defaultRhoRatio: 1.65,
+    hasRings: false,
+    noteTh: 'เทียบดวงจันทร์ (ρ ≈ 3,344 kg/m³)'
+  },
+  neptune: {
+    id: 'neptune',
+    nameTh: 'ดาวเนปจูน',
+    primaryRadiusKm: 24622,
+    rhoPrimary: 1638,
+    defaultRhoRatio: 0.80,
+    hasRings: false,
+    noteTh: 'ดวงจันทร์ไทรทันกำลังค่อย ๆ เกลียวเข้าหาดาว'
+  }
+});
+
 /**
  * Marching-squares equipotential contour extractor for CR3BP Roche surfaces.
- * Returns [{ level, segments: [[x1, y1, x2, y2], ...] }].
+ * Returns [{ level, isCritical, segments: [[x1, y1, x2, y2], ...] }].
  */
 export function extractCr3bpContours(
   mu = 0.01215,
@@ -251,7 +290,16 @@ export function extractCr3bpContours(
   const lg = solveLagrangePoints(mu);
   const useLevels = Array.isArray(levels) && levels.length
     ? levels
-    : [lg.L1.phi, lg.L2.phi, lg.L3.phi, lg.L1.phi - 0.18, lg.L1.phi - 0.42];
+    : [
+        lg.L1.phi,
+        lg.L2.phi,
+        lg.L3.phi,
+        lg.L1.phi - 0.16,
+        lg.L1.phi - 0.42,
+        lg.L2.phi - 0.08,
+        lg.L3.phi - 0.06,
+        lg.L4.phi - 0.015
+      ];
   const n = Math.max(20, Math.min(96, Math.round(gridN)));
   const dx = (xMax - xMin) / n;
   const dy = (yMax - yMin) / n;
@@ -275,7 +323,7 @@ export function extractCr3bpContours(
     13: [[0, 1]], 14: [[3, 0]]
   };
   const out = [];
-  for (const level of useLevels) {
+  useLevels.forEach((level, levelIdx) => {
     const segments = [];
     for (let j = 0; j < n; j += 1) {
       const y0 = yMin + j * dy;
@@ -303,8 +351,8 @@ export function extractCr3bpContours(
         }
       }
     }
-    out.push({ level, segments });
-  }
+    out.push({ level, isCritical: levelIdx < 3, segments });
+  });
   return out;
 }
 
@@ -314,17 +362,20 @@ export function extractCr3bpContours(
  * Fluid: d_fluid = 2.44 * R_M * (rho_M / rho_m)^(1/3)
  */
 export function solveRocheLimit({
-  primaryRadiusKm = 58232,
-  rhoPrimary = 687,
+  primaryId = 'saturn',
+  primaryRadiusKm = null,
+  rhoPrimary = null,
   rhoMoon = 920,
   rhoRatio = null,
   distanceRp = 2.0,
   bodyType = 'fluid'
 } = {}) {
-  const Rm = Math.max(1000, Number(primaryRadiusKm) || 58232);
+  const preset = ROCHE_PRIMARY_PRESETS[primaryId] || ROCHE_PRIMARY_PRESETS.saturn;
+  const Rm = Math.max(1000, Number(primaryRadiusKm ?? preset.primaryRadiusKm) || 58232);
+  const rhoP = Number(rhoPrimary ?? preset.rhoPrimary) || 687;
   const ratio = Number.isFinite(rhoRatio) && rhoRatio > 0
     ? Math.max(0.1, Math.min(8.0, Number(rhoRatio)))
-    : Math.max(0.1, Math.min(8.0, (Number(rhoPrimary) || 687) / Math.max(1, Number(rhoMoon) || 920)));
+    : Math.max(0.1, Math.min(8.0, rhoP / Math.max(1, Number(rhoMoon) || 920)));
   const d = Math.max(1.18, Math.min(5.0, Number(distanceRp) || 2.0));
 
   const cbrtRatio = Math.pow(ratio, 1 / 3);
@@ -372,6 +423,9 @@ export function solveRocheLimit({
   }
 
   return {
+    primaryId: preset.id,
+    primaryNameTh: preset.nameTh,
+    hasRings: Boolean(preset.hasRings),
     primaryRadiusKm: Rm,
     rhoRatio: ratio,
     bodyType: bodyType === 'rigid' ? 'rigid' : 'fluid',

@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=3';
-import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=3';
-import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=3';
-import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=3';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=4';
+import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=4';
+import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=4';
+import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=4';
 
 export const CM_BRIDGE_SCHEMA = {
   defaultSub: '1A',
@@ -145,7 +145,7 @@ export const GLOSSARY_TERMS = Object.freeze({
   VirialTheorem: {
     term: 'ทฤษฎีบทวิเรียล',
     title: 'ทฤษฎีบทวิเรียล',
-    formulaLatex: '2\\langle K \\rangle + \\langle U \\rangle = 0',
+    formulaLatex: '2⟨K⟩ + ⟨U⟩ = 0',
     definition: 'สำหรับวงโคจรแบบปิดที่เสถียรภายใต้แรงโน้มถ่วงกำลังสองผกผัน พลังงานจลน์เฉลี่ยเท่ากับครึ่งหนึ่งของพลังงานศักย์เฉลี่ย (⟨K⟩ = −E และ ⟨U⟩ = 2E)',
     body: 'วงโคจรปิดเสถียรจะมีค่าเฉลี่ย ⟨K⟩ = −½⟨U⟩ = −E เสมอ (2⟨K⟩ + ⟨U⟩ = 0)'
   },
@@ -214,10 +214,10 @@ export function computeDynamicMechanismSummary(state) {
     const c = solveConicFromLaunch({ r0Re: state.r0Re, eta: state.eta, gammaDeg: state.gammaDeg });
     return {
       title: 'หลุมศักย์ยังผล & ทฤษฎีบทวิเรียล',
-      formulaLatex: 'U_{\\text{eff}}(r) = -\\frac{\\mu}{r} + \\frac{h^2}{2r^2},\\; 2\\langle K \\rangle + \\langle U \\rangle = 0',
+      formulaLatex: 'U_{\\text{eff}}(r) = -\\frac{\\mu}{r} + \\frac{h^2}{2r^2},\\; 2⟨K⟩ + ⟨U⟩ = 0',
       body: c.isClosedBoundOrbit
         ? `⟨K⟩ = ${c.virialAvgK.toFixed(1)} • ⟨U⟩ = ${c.virialAvgU.toFixed(1)} • E = ${c.specEnergyKm2S2.toFixed(1)} km²/s² (2⟨K⟩ + ⟨U⟩ = 0)`
-        : `ไม่ใช่วงโคจรปิดเสถียร (${c.regimeTh}): ε = ${c.specEnergyKm2S2.toFixed(1)} km²/s² • v∞ = ${c.vInfKms.toFixed(2)} km/s`
+        : `ไม่ใช่วงโคจรปิดเสถียร (${c.regimeTh}): ε = ${c.specEnergyKm2S2.toFixed(1)} km²/s² • <i>v</i><sub>∞</sub> = ${c.vInfKms.toFixed(2)} km/s`
     };
   }
   if (sub === '2A') {
@@ -251,19 +251,21 @@ export function computeDynamicMechanismSummary(state) {
     const ratioTxt = disp.trueMassRatio > 999 ? Math.round(disp.trueMassRatio).toLocaleString() : disp.trueMassRatio.toFixed(1);
     const magNote = disp.isMagnifiedVisual ? ' (ขยายภาพ μ)' : '';
     return {
-      title: `จุดลากรองจ์ L1–L5 (${pr.nameTh})`,
+      title: `จุดลากรองจ์ L1–L5 (${String(pr.nameTh).replace(/\([^)]*\)/g, '').trim()} • μ = ${lg.mu.toFixed(3)})`,
       formulaLatex: 'Φ_{\\text{eff}} = -\\frac{1-\\mu}{r_1} - \\frac{\\mu}{r_2} - \\frac{1}{2}(x^2 + y^2)',
       body: `M₁/M₂ = ${ratioTxt}${magNote} (เกณฑ์ > ${ROUTH_MASS_RATIO_CRIT.toFixed(2)}) • L4/L5: ${disp.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'} • รัศมี Hill = ${lg.hillRadius.toFixed(3)} a`
     };
   }
   if (sub === '3B') {
+    const pr = ROCHE_PRIMARY_PRESETS[state.rochePrimaryId] || ROCHE_PRIMARY_PRESETS.saturn;
     const rc = solveRocheLimit({
+      primaryId: state.rochePrimaryId,
       rhoRatio: state.rocheRhoRatio,
       distanceRp: state.rocheDistanceRp,
       bodyType: state.rocheBodyType
     });
     return {
-      title: `แรงไทดัล & ขีดจำกัดโรช — ${rc.disruptionLabelTh}`,
+      title: `แรงไทดัล & ขีดจำกัดโรช (${pr.nameTh}) — ${rc.disruptionLabelTh}`,
       formulaLatex: rc.bodyType === 'fluid'
         ? 'd_{\\text{fluid}} = 2.44\\,R_M(\\rho_M/\\rho_m)^{1/3}'
         : 'd_{\\text{rigid}} = 1.26\\,R_M(\\rho_M/\\rho_m)^{1/3}',

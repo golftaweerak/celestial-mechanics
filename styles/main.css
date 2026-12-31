@@ -167,6 +167,45 @@ html[data-color-mode="dark"] .cm-jump-btn {
   min-height: 28px;
 }
 
+/* Color-matched high-contrast chart legends (Dark & Light WCAG AA >= 4.5:1) */
+.cm-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 4px 0 8px;
+  font-size: 0.80rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.cm-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.cm-sw {
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  border-top: 2.5px solid currentColor;
+  flex-shrink: 0;
+}
+.cm-sw.is-dash {
+  border-top-style: dashed;
+}
+.cm-leg-item[data-leg="cyan"] { color: #38bdf8; }
+.cm-leg-item[data-leg="emerald"] { color: #34d399; }
+.cm-leg-item[data-leg="amber"] { color: #fbbf24; }
+.cm-leg-item[data-leg="orange"] { color: #fb923c; }
+.cm-leg-item[data-leg="violet"] { color: #c084fc; }
+.cm-leg-item[data-leg="rose"] { color: #fb7185; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="cyan"] { color: #0369a1; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="emerald"] { color: #047857; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="amber"] { color: #b45309; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="orange"] { color: #c2410c; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="violet"] { color: #6d28d9; }
+html[data-color-mode="light"]:not(.dark) .cm-leg-item[data-leg="rose"] { color: #be123c; }
+
 .cm-readout-pill {
   margin-top: 6px;
   padding: 7px 10px;
@@ -186,6 +225,12 @@ html[data-color-mode="dark"] .cm-readout-pill {
 }
 
 /* Compact quick-bar typography */
+.pl-q-lbl {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  white-space: nowrap;
+}
 .pl-quick-item label {
   display: flex;
   align-items: center;

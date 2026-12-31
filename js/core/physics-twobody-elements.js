@@ -344,6 +344,11 @@ export function solveOrbitalElements3D({
     iDeg: inc,
     omegaSmallDeg: w
   });
+  const ascNodeVel = perifocalToInertial(-vFac * Math.sin(nuAscRad), vFac * (ecc + Math.cos(nuAscRad)), {
+    omegaBigDeg: O,
+    iDeg: inc,
+    omegaSmallDeg: w
+  });
 
   const nuDescRad = (180 - w) * DEG2RAD;
   const rDesc = p / Math.max(1e-6, 1 + ecc * Math.cos(nuDescRad));
@@ -352,10 +357,20 @@ export function solveOrbitalElements3D({
     iDeg: inc,
     omegaSmallDeg: w
   });
+  const descNodeVel = perifocalToInertial(-vFac * Math.sin(nuDescRad), vFac * (ecc + Math.cos(nuDescRad)), {
+    omegaBigDeg: O,
+    iDeg: inc,
+    omegaSmallDeg: w
+  });
 
   // Periapsis vector at nu = 0
   const rPeri = p / (1 + ecc);
   const periVec = perifocalToInertial(rPeri, 0, { omegaBigDeg: O, iDeg: inc, omegaSmallDeg: w });
+
+  // Orthonormal perifocal basis vectors in inertial frame
+  const pHat = perifocalToInertial(1, 0, { omegaBigDeg: O, iDeg: inc, omegaSmallDeg: w });
+  const qHat = perifocalToInertial(0, 1, { omegaBigDeg: O, iDeg: inc, omegaSmallDeg: w });
+  const bAu = a * Math.sqrt(Math.max(0, 1 - ecc * ecc));
 
   // Line of Nodes unit vector along Omega in reference plane (Z = 0)
   const ORad = O * DEG2RAD;
@@ -381,6 +396,7 @@ export function solveOrbitalElements3D({
 
   return {
     aAu: a,
+    bAu,
     e: ecc,
     iDeg: inc,
     omegaBigDeg: O,
@@ -393,13 +409,80 @@ export function solveOrbitalElements3D({
     vVec,
     speedKms: Math.hypot(vVec.x, vVec.y, vVec.z),
     ascNode,
+    ascNodeVel,
     descNode,
+    descNodeVel,
     periVec,
+    pHat,
+    qHat,
     nodeLineDir,
     normalVec,
     motionType,
     motionLabelTh
   };
+}
+
+/**
+ * Parametric exact [0..angle] arc sweeps for the 6 classical orbital elements (Ω, i, ω, ν).
+ * Works smoothly across all 0..360° angles without acos(dot) shortest-path flips.
+ */
+export function sampleOrbitalElementArcs(
+  params,
+  { rOmega = 0.85, rInc = 0.78, rArgp = 1.02, rNu = 0.64, steps = 32 } = {}
+) {
+  const O = (((Number(params?.omegaBigDeg) || 0) % 360) + 360) % 360;
+  const inc = Math.max(0, Math.min(180, Number(params?.iDeg) || 0));
+  const w = (((Number(params?.omegaSmallDeg) || 0) % 360) + 360) % 360;
+  const nu = (((Number(params?.nuDeg) || 0) % 360) + 360) % 360;
+  const n = Math.max(8, Math.round(steps));
+
+  const oRad = O * DEG2RAD;
+  const iRad = inc * DEG2RAD;
+  const wRad = w * DEG2RAD;
+  const nuRad = nu * DEG2RAD;
+
+  const omegaBigArc = [];
+  if (O >= 1) {
+    for (let s = 0; s <= n; s += 1) {
+      const phi = (s / n) * oRad;
+      omegaBigArc.push({ x: rOmega * Math.cos(phi), y: rOmega * Math.sin(phi), z: 0 });
+    }
+  }
+
+  const incArc = [];
+  if (inc >= 1) {
+    for (let s = 0; s <= n; s += 1) {
+      const a = (s / n) * iRad;
+      incArc.push({
+        x: rInc * Math.sin(oRad) * Math.sin(a),
+        y: -rInc * Math.cos(oRad) * Math.sin(a),
+        z: rInc * Math.cos(a)
+      });
+    }
+  }
+
+  const omegaSmallArc = [];
+  if (w >= 1) {
+    for (let s = 0; s <= n; s += 1) {
+      const th = (s / n) * wRad;
+      const pf = th - wRad;
+      omegaSmallArc.push(perifocalToInertial(rArgp * Math.cos(pf), rArgp * Math.sin(pf), {
+        omegaBigDeg: O, iDeg: inc, omegaSmallDeg: w
+      }));
+    }
+  }
+
+  const nuArc = [];
+  if (nu >= 1) {
+    for (let s = 0; s <= n; s += 1) {
+      const th = (s / n) * nuRad;
+      nuArc.push(perifocalToInertial(rNu * Math.cos(th), rNu * Math.sin(th), {
+        omegaBigDeg: O, iDeg: inc, omegaSmallDeg: w
+      }));
+    }
+  }
+
+  return { omegaBigArc, incArc, omegaSmallArc, nuArc };
 }
 
 /**

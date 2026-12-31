@@ -5,11 +5,11 @@
  */
 
 import { prepChartCanvas, getChartPalette, drawChartFrame, drawSeriesCurve } from '../../share/physics-charts-core.js?v=13';
-import { solveConicFromLaunch, sampleEffectivePotentialCurve, computeRadialOscillationAtPhase } from '../core/physics-conics-energy.js?v=3';
-import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem, solveOrbitalElements3D } from '../core/physics-twobody-elements.js?v=3';
-import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=3';
-import { solveSatelliteOrbit, solveGravityAssist, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=3';
-import { getActiveParamSubview } from '../core/scenarios.js?v=3';
+import { solveConicFromLaunch, sampleEffectivePotentialCurve, computeRadialOscillationAtPhase } from '../core/physics-conics-energy.js?v=4';
+import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem, solveOrbitalElements3D } from '../core/physics-twobody-elements.js?v=4';
+import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=4';
+import { solveSatelliteOrbit, solveGravityAssist, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=4';
+import { getActiveParamSubview } from '../core/scenarios.js?v=4';
 
 export function computeMiniChartSeries(state) {
   const sub = getActiveParamSubview(state);
@@ -168,18 +168,21 @@ export function renderMiniChart(canvas, state, isDark = true) {
   if (!c) return;
   const { ctx, w, h } = c;
   const pal = getChartPalette(isDark);
+  const pCol = isDark ? '#38bdf8' : '#0369a1';
+  const sCol = isDark ? '#34d399' : '#047857';
+  const eCol = isDark ? '#fbbf24' : '#b45309';
   const spec = computeMiniChartSeries(state);
   const frame = drawChartFrame(ctx, w, h, {
-    pad: { l: 38, r: 12, t: 22, b: 28 },
+    pad: { l: 42, r: 12, t: 24, b: 28 },
     xMin: spec.xMin, xMax: spec.xMax, yMin: spec.yMin, yMax: spec.yMax,
     xLabel: spec.xLabel, yLabel: spec.yLabel,
     xTicks: spec.xTicks, yTicks: spec.yTicks,
     xFormat: spec.xFormat, yFormat: spec.yFormat,
-    pal
+    pal: { ...pal, ink: pCol }
   });
-  drawSeriesCurve(ctx, frame, spec.primary, { color: pal.es, lineWidth: 1.8, markerPt: spec.secondary ? null : spec.markerPt });
+  drawSeriesCurve(ctx, frame, spec.primary, { color: pCol, lineWidth: 1.9, markerPt: spec.secondary ? null : spec.markerPt });
   if (spec.secondary) {
-    const secCol = spec.useEnergyColor ? pal[spec.useEnergyColor] : pal.ep;
-    drawSeriesCurve(ctx, frame, spec.secondary, { color: secCol, lineWidth: 1.4, dashed: Boolean(spec.secondaryDashed), markerPt: spec.markerPt });
+    const secCol = spec.useEnergyColor === 'ek' ? eCol : sCol;
+    drawSeriesCurve(ctx, frame, spec.secondary, { color: secCol, lineWidth: 1.5, dashed: Boolean(spec.secondaryDashed), markerPt: spec.markerPt });
   }
 }

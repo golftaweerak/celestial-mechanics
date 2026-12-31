@@ -24,12 +24,14 @@ import {
   sampleTwoBodyRadialVelocityCurve,
   perifocalToInertial,
   solveOrbitalElements3D,
-  sampleOrbitalEllipse3D
+  sampleOrbitalEllipse3D,
+  sampleOrbitalElementArcs
 } from '../js/core/physics-twobody-elements.js';
 import {
   ROUTH_MU_CRIT,
   ROUTH_MASS_RATIO_CRIT,
   CR3BP_PRESETS,
+  ROCHE_PRIMARY_PRESETS,
   cr3bpPotential,
   cr3bpDPotDx,
   solveLagrangePoints,
@@ -201,12 +203,12 @@ test('1B: computeRadialOscillationAtPhase stays within [rp, ra] for bound orbit'
   }
 });
 
-test('Camera: applyTurntableDrag uses natural 1:1 grab sign & clamps pitch [8, 82]', () => {
+test('Camera: applyTurntableDrag uses natural 1:1 grab sign & allows wide [-80, 85] pitch', () => {
   const moved = applyTurntableDrag({ yawDeg: 20, pitchDeg: 30 }, 40, -1000);
   assert.ok(moved.yawDeg < 20 || moved.yawDeg > 300);
-  assert.equal(moved.pitchDeg, 8);
+  assert.equal(moved.pitchDeg, -80);
   const maxP = applyTurntableDrag({ yawDeg: 0, pitchDeg: 40 }, 0, 1000);
-  assert.equal(maxP.pitchDeg, 82);
+  assert.equal(maxP.pitchDeg, 85);
 });
 
 // =========================================================================
@@ -329,7 +331,7 @@ test('3A: getCr3bpPresetDisplay separates true Sun–Earth mass ratio from visua
 
 test('3A: extractCr3bpContours produces real marching-squares segments at critical levels', () => {
   const contours = extractCr3bpContours(0.015, null, { gridN: 40 });
-  assert.equal(contours.length, 5);
+  assert.equal(contours.length, 8);
   for (const c of contours) {
     assert.ok(c.segments.length > 10, `Expected non-empty contour segments at level=${c.level}`);
   }
@@ -623,9 +625,9 @@ test('Architecture Guard: labelCollisionGuard uses { sx, sy } & zero per-frame F
   assert.equal(renderLoop3D.includes('new THREE.BufferAttribute'), false, 'Per-frame BufferAttribute alloc forbidden in renderCelestial3D');
 });
 
-test('PWA & SW: celestial-mechanics-v3 precaches all 14 offline woff2 fonts + Response.error()', () => {
+test('PWA & SW: celestial-mechanics-v4 precaches all 14 offline woff2 fonts + Response.error()', () => {
   const sw = fs.readFileSync(path.join(LAB_ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'celestial-mechanics-v3'"));
+  assert.ok(sw.includes("CACHE_NAME = 'celestial-mechanics-v4'"));
   assert.equal(sw.includes('asia-thailand-50m.topo.json'), false, 'Unused asia-thailand topology must not be precached');
   assert.ok(sw.includes('Response.error()'));
   const allFonts = [
@@ -639,8 +641,8 @@ test('PWA & SW: celestial-mechanics-v3 precaches all 14 offline woff2 fonts + Re
   ];
   for (const f of allFonts) assert.ok(sw.includes(f), `Missing precached font: ${f}`);
   const html = fs.readFileSync(path.join(LAB_ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes('./styles/main.css?v=3'));
-  assert.ok(html.includes('./js/app.js?v=3'));
+  assert.ok(html.includes('./styles/main.css?v=4'));
+  assert.ok(html.includes('./js/app.js?v=4'));
 });
 
 test('HTML: External ?v=3 pins & Hohmann vs Bi-elliptic UI + Chart 3 toggle wired', () => {
@@ -664,4 +666,45 @@ test('App: notifyReady(), touchOrbit, visibilitychange & Escape focus restore wi
 test('Charts: charts.js imports cleanly and exports renderLiveCharts', async () => {
   const mod = await import('../js/render/charts.js');
   assert.equal(typeof mod.renderLiveCharts, 'function');
+});
+
+test('2B: Ascending node crosses South->North (vz > 0) and descending node vz < 0 for 0 < i < 180°', () => {
+  for (const inc of [25, 60, 90, 135]) {
+    const el = solveOrbitalElements3D({ aAu: 2.2, e: 0.35, iDeg: inc, omegaBigDeg: 110, omegaSmallDeg: 45, nuDeg: 30 });
+    assert.ok(Math.abs(el.ascNode.z) < 1e-9, `asc z should be 0 for i=${inc}`);
+    assert.ok(Math.abs(el.descNode.z) < 1e-9, `desc z should be 0 for i=${inc}`);
+    assert.ok(el.ascNodeVel.z > 0, `ascNodeVel.z must be > 0 for i=${inc}, got ${el.ascNodeVel.z}`);
+    assert.ok(el.descNodeVel.z < 0, `descNodeVel.z must be < 0 for i=${inc}, got ${el.descNodeVel.z}`);
+  }
+});
+
+test('2B: sampleOrbitalElementArcs sweeps full > 180° angles without acos flip', () => {
+  const arcs = sampleOrbitalElementArcs({ omegaBigDeg: 240, iDeg: 135, omegaSmallDeg: 250, nuDeg: 270 }, { steps: 32 });
+  assert.equal(arcs.omegaBigArc.length, 33);
+  assert.equal(arcs.incArc.length, 33);
+  assert.equal(arcs.omegaSmallArc.length, 33);
+  assert.equal(arcs.nuArc.length, 33);
+  // Ω = 240° midpoint should be at ~120° (negative x, positive y)
+  const midO = arcs.omegaBigArc[16];
+  assert.ok(midO.x < 0 && midO.y > 0 && Math.abs(midO.z) < 1e-9);
+});
+
+test('3A: extractCr3bpContours returns 8 iso-potential levels with 3 critical saddle levels', () => {
+  const contours = extractCr3bpContours(0.055, null, { gridN: 48 });
+  assert.equal(contours.length, 8);
+  assert.equal(contours.filter((c) => c.isCritical).length, 3);
+  assert.ok(contours[0].segments.length > 10);
+});
+
+test('3B: ROCHE_PRIMARY_PRESETS switch radius, density & rings accurately', () => {
+  assert.ok(ROCHE_PRIMARY_PRESETS.saturn.hasRings === true);
+  assert.ok(ROCHE_PRIMARY_PRESETS.jupiter.hasRings === false);
+  assert.ok(ROCHE_PRIMARY_PRESETS.earth.hasRings === false);
+  assert.ok(ROCHE_PRIMARY_PRESETS.neptune.hasRings === false);
+  const sat = solveRocheLimit({ primaryId: 'saturn', rhoRatio: 0.75, distanceRp: 2.0, bodyType: 'fluid' });
+  const jup = solveRocheLimit({ primaryId: 'jupiter', rhoRatio: 1.45, distanceRp: 2.0, bodyType: 'fluid' });
+  assert.equal(sat.primaryNameTh, 'ดาวเสาร์');
+  assert.equal(jup.primaryNameTh, 'ดาวพฤหัสบดี');
+  assert.ok(jup.dFluidRp > sat.dFluidRp);
+  assert.ok(jup.dActiveKm > sat.dActiveKm);
 });

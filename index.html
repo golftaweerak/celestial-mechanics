@@ -17,7 +17,7 @@
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
   <link rel="stylesheet" href="./share/aurora-shell.css?v=13">
   <link rel="stylesheet" href="./share/physics-lab-shell.css?v=13">
-  <link rel="stylesheet" href="./styles/main.css?v=3">
+  <link rel="stylesheet" href="./styles/main.css?v=4">
 </head>
 
 <body class="pl-stage-view">
@@ -299,6 +299,14 @@
               <button type="button" class="pl-seg-btn is-active" data-cr-frame="corotating">กรอบหมุนตาม</button>
               <button type="button" class="pl-seg-btn" data-cr-frame="inertial">กรอบเฉื่อย</button>
             </div>
+            <div class="pl-seg" role="group" aria-label="รูปแบบพื้นผิวศักย์ยังผล">
+              <button type="button" class="pl-seg-btn is-active" data-cr-surface="well">แบบหลุมบุ๋ม</button>
+              <button type="button" class="pl-seg-btn" data-cr-surface="flat">แบบระนาบแบน</button>
+            </div>
+            <label class="pl-switch-row" for="chkCrEquipotential">
+              <span>แสดงเส้นสมศักย์ (Equipotential)</span>
+              <input type="checkbox" id="chkCrEquipotential" checked>
+            </label>
             <div class="pl-field">
               <div class="pl-field-head"><div class="pl-label-wrap"><label for="slCrMu">พารามิเตอร์มวล (μ)</label><button type="button" class="pl-term-btn" data-term="LagrangePoints" aria-label="คำอธิบายจุดลากรองจ์">?</button></div><span class="pl-val" id="slCrMuVal">0.055</span></div>
               <input type="range" id="slCrMu" min="0.005" max="0.08" step="0.001" value="0.055">
@@ -309,6 +317,12 @@
           <!-- 3B: Roche Limit & Tidal Forces -->
           <div class="gg-rpg-card pl-card pl-subview-group" data-param-subview="3B" hidden>
             <h3 class="pl-card-title">แรงไทดัล &amp; ขีดจำกัดโรช</h3>
+            <div class="cm-jump-row" role="group" aria-label="เลือกดาวหลัก">
+              <button type="button" class="cm-jump-btn is-active" data-roche-primary="saturn">ดาวเสาร์</button>
+              <button type="button" class="cm-jump-btn" data-roche-primary="jupiter">พฤหัสบดี</button>
+              <button type="button" class="cm-jump-btn" data-roche-primary="earth">โลก</button>
+              <button type="button" class="cm-jump-btn" data-roche-primary="neptune">เนปจูน</button>
+            </div>
             <div class="pl-seg">
               <button type="button" class="pl-seg-btn is-active" data-roche-type="rigid">บริวารแข็ง</button>
               <button type="button" class="pl-seg-btn" data-roche-type="fluid">บริวารของเหลว</button>
@@ -544,13 +558,21 @@
         <article class="pl-chart-card">
           <h2>หลุมศักย์ยังผล &amp; พลังงานจำเพาะ</h2>
           <div class="chart-formula" data-latex="U_{\text{eff}}(r) = -\frac{\mu}{r} + \frac{h^2}{2r^2}">U<sub>eff</sub>(r) = −μ/r + h²/(2r²)</div>
-          <p>เส้นทึบ = U<sub>eff</sub> • เส้นประ = พลังงานจำเพาะ ε (จุดเปลี่ยนทิศ r<sub>p</sub> และ r<sub>a</sub>)</p>
+          <div class="cm-chart-legend">
+            <span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>U<sub>eff</sub>(r)</span>
+            <span class="cm-leg-item" data-leg="amber"><i class="cm-sw is-dash"></i>พลังงานจำเพาะ ε (r<sub>p</sub>, r<sub>a</sub>)</span>
+            <span class="cm-leg-item" data-leg="orange"><i class="cm-sw is-dash"></i>ผิวโลก r = 1 R<sub>E</sub></span>
+          </div>
           <canvas id="cmChartPotential" class="pl-chart-canvas"></canvas>
         </article>
         <article class="pl-chart-card">
           <h2>ความเร็วแนวเล็งระบบสองมวล &amp; ระยะห่าง</h2>
           <div class="chart-formula" data-latex="v_{r,1} M_1 + v_{r,2} M_2 = 0">v<sub>r1</sub>M<sub>1</sub> + v<sub>r2</sub>M<sub>2</sub> = 0</div>
-          <p id="cmChart2Desc">เส้นทึบ = ความเร็วแนวเล็ง v<sub>r1</sub>, v<sub>r2</sub> (km/s) • เส้นประ = ระยะห่าง r (พัน km, แกนขวา)</p>
+          <div class="cm-chart-legend" id="cmChart2Desc">
+            <span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>v<sub>r1</sub> (km/s)</span>
+            <span class="cm-leg-item" data-leg="emerald"><i class="cm-sw"></i>v<sub>r2</sub> (km/s)</span>
+            <span class="cm-leg-item" data-leg="amber"><i class="cm-sw is-dash"></i>ระยะห่าง r (พัน km)</span>
+          </div>
           <canvas id="cmChartTwoBody" class="pl-chart-canvas"></canvas>
         </article>
         <article class="pl-chart-card">
@@ -562,13 +584,19 @@
             </div>
           </div>
           <div class="chart-formula" id="cmChart3Formula" data-latex="Φ_{\text{eff}}(x) = -\frac{1-\mu}{r_1} - \frac{\mu}{r_2} - \frac{x^2}{2}">Φ<sub>eff</sub>(x) = −(1−μ)/r<sub>1</sub> − μ/r<sub>2</sub> − x²/2</div>
-          <p id="cmChart3Desc">เส้นทึบ = Φ<sub>eff</sub>(x/a) • เส้นประ = ระดับพลังงานวิกฤต L1</p>
+          <div class="cm-chart-legend" id="cmChart3Desc">
+            <span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>Φ<sub>eff</sub>(x/a)</span>
+            <span class="cm-leg-item" data-leg="violet"><i class="cm-sw is-dash"></i>ระดับพลังงานวิกฤต L1</span>
+          </div>
           <canvas id="cmChartLagrange" class="pl-chart-canvas"></canvas>
         </article>
         <article class="pl-chart-card">
           <h2>อัตราเร็วและคาบดาวเทียม (วงกลม e = 0)</h2>
           <div class="chart-formula" data-latex="v = \sqrt{\frac{\mu}{R_E+h}},\; P = 2\pi\sqrt{\frac{(R_E+h)^3}{\mu}}">v = √(μ/r), P = 2π√(r³/μ)</div>
-          <p>เงื่อนไขวงโคจรวงกลม e = 0 • เส้นทึบ = อัตราเร็ว v (km/s) • เส้นประ = คาบ P (ชม., LEO/GPS/GEO)</p>
+          <div class="cm-chart-legend">
+            <span class="cm-leg-item" data-leg="amber"><i class="cm-sw"></i>อัตราเร็ว v (km/s)</span>
+            <span class="cm-leg-item" data-leg="violet"><i class="cm-sw is-dash"></i>คาบ P (ชม., LEO/GPS/GEO)</span>
+          </div>
           <canvas id="cmChartSatellites" class="pl-chart-canvas"></canvas>
         </article>
       </div>
@@ -629,7 +657,7 @@
 
   <script type="module">
     import { initAuroraSidebar, toggleColorMode } from './share/aurora-sidebar.js?v=13';
-    import { initCelestialMechanicsApp } from './js/app.js?v=3';
+    import { initCelestialMechanicsApp } from './js/app.js?v=4';
     initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode });
   </script>
 </body>

@@ -16,11 +16,13 @@ export function clamp(v, lo, hi) {
 /**
  * Natural 1:1 turntable drag:
  * dx > 0 decreases yawDeg so the front of the orbital scene rotates right.
- * dy > 0 tilts pitchDeg smoothly within [8, 82].
+ * dy > 0 tilts pitchDeg smoothly within [-80, 85] (overridable via opts).
  */
-export function applyTurntableDrag(cam, dx, dy) {
+export function applyTurntableDrag(cam, dx, dy, opts = {}) {
+  const minPitch = Number.isFinite(opts?.minPitch) ? opts.minPitch : -80;
+  const maxPitch = Number.isFinite(opts?.maxPitch) ? opts.maxPitch : 85;
   const nextYaw = ((cam.yawDeg - dx * 0.35) % 360 + 360) % 360;
-  const nextPitch = clamp(cam.pitchDeg + dy * 0.28, 8, 82);
+  const nextPitch = clamp(cam.pitchDeg + dy * 0.28, minPitch, maxPitch);
   return { yawDeg: nextYaw, pitchDeg: nextPitch };
 }
 

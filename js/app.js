@@ -6,33 +6,33 @@
  * Natural Earth redraw hook, throttled aria-live DOM updates, keyboard & compare-pane scoping.
  */
 
-import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=3';
-import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=3';
-import { CR3BP_PRESETS, solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay } from './core/physics-lagrange-roche.js?v=3';
+import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=4';
+import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=4';
+import { CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay } from './core/physics-lagrange-roche.js?v=4';
 import {
   SATELLITE_PRESETS,
   R_EARTH_EQ_KM,
   solveSatelliteOrbit,
   compareHohmannVsBiElliptic,
   solveGravityAssist
-} from './core/physics-maneuvers-satellites.js?v=3';
+} from './core/physics-maneuvers-satellites.js?v=4';
 import {
   CM_BRIDGE_SCHEMA,
   QUICK_SCENARIOS,
   GLOSSARY_TERMS,
   getActiveParamSubview,
   computeDynamicMechanismSummary
-} from './core/scenarios.js?v=3';
+} from './core/scenarios.js?v=4';
 import {
   createInitialState,
   LAB_MISSIONS,
   canUnlockMissionSolve,
   evaluateMission
-} from './core/missions.js?v=3';
-import { renderDiagram2D, setDiagram2DRedrawCallback } from './render/diagram-2d.js?v=3';
-import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=3';
-import { renderMiniChart } from './render/mini-chart.js?v=3';
-import { renderLiveCharts } from './render/charts.js?v=3';
+} from './core/missions.js?v=4';
+import { renderDiagram2D, setDiagram2DRedrawCallback } from './render/diagram-2d.js?v=4';
+import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=4';
+import { renderMiniChart } from './render/mini-chart.js?v=4';
+import { renderLiveCharts } from './render/charts.js?v=4';
 import { renderStaticMath, texToHtml } from '../share/math-core.js?v=13';
 import { parseSimBridgeParams } from '../share/sim-bridge.js?v=13';
 import { attachSharedLabControls, initPhysicsGoldenUx, syncCameraHintTip } from '../share/physics-lab-shell.js?v=13';
@@ -112,7 +112,13 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   }
   syncThemeMeta();
 
-  const cam = { yawDeg: 28, pitchDeg: 30, zoom: 1.0 };
+  const getDefaultCamForSubview = (sub) => (
+    sub === '1A'
+      ? { yawDeg: 0, pitchDeg: 0, zoom: 1.0 }
+      : { yawDeg: 28, pitchDeg: 30, zoom: 1.0 }
+  );
+  let lastCamSub = getActiveParamSubview(state);
+  const cam = { ...getDefaultCamForSubview(lastCamSub) };
   let activeMissionId = null;
   let missionAttempts = 0;
   let missionHintViewed = false;
@@ -341,9 +347,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       fEl.innerHTML = texToHtml(tex, false);
     }
     if (dEl) {
-      dEl.textContent = isRoche
-        ? 'แกน d/R • เส้นตั้งประ = ขีดจำกัดแข็ง (1.26) & ของเหลว (2.44)'
-        : 'แกน x/a (CR3BP) • เส้นทึบ = Φeff • เส้นประ = พลังงานวิกฤต L1';
+      dEl.innerHTML = isRoche
+        ? '<span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>ไทดัล / ยึดตัว</span><span class="cm-leg-item" data-leg="emerald"><i class="cm-sw is-dash"></i>ขีดจำกัดแข็ง (1.26 R)</span><span class="cm-leg-item" data-leg="violet"><i class="cm-sw is-dash"></i>ขีดจำกัดของเหลว (2.44 R)</span>'
+        : '<span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>Φ<sub>eff</sub>(x/a)</span><span class="cm-leg-item" data-leg="violet"><i class="cm-sw is-dash"></i>ระดับพลังงานวิกฤต L1</span>';
     }
   }
 
@@ -361,13 +367,16 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     state._hudAvoidRects = measureStageHudAvoidRects();
 
     if (state.viewMode === 'diagram' || webglFellBack) {
+      state._suppressRightInsets = false;
       renderDiagram2D(ctx, w, h, state, dark);
     } else if (state.viewMode === 'compare') {
       const half = Math.floor(w * 0.5);
+      state._suppressRightInsets = true;
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, half, h); ctx.clip();
       const res = renderCelestial3D(ctx, half, h, state, cam, dark);
       ctx.restore();
+      state._suppressRightInsets = false;
       if (res?.fellBack) {
         apply2DFallbackUi();
         renderDiagram2D(ctx, w, h, state, dark);
@@ -415,7 +424,11 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       : `ไม่ใช่วงโคจรปิดเสถียร (${conic.regimeTh}) • ε = ${conic.specEnergyKm2S2.toFixed(1)}`);
 
     const tb = solveTwoBodySystem({ presetId: state.twoBodyPresetId, q: state.massRatioQ, e: state.twoBodyEcc, meanAnomalyDeg: state.twoBodyMeanDeg });
-    setVal('cmChart2Desc', `เส้นทึบ = ความเร็วแนวเล็ง vᵣ₁, vᵣ₂ (km/s) • เส้นประ = ระยะห่าง r (${tb.distanceUnitTh}, แกนขวา)`);
+    const c2d = document.getElementById('cmChart2Desc');
+    if (c2d) {
+      const wantC2 = `<span class="cm-leg-item" data-leg="cyan"><i class="cm-sw"></i>v<sub>r1</sub> (km/s)</span><span class="cm-leg-item" data-leg="emerald"><i class="cm-sw"></i>v<sub>r2</sub> (km/s)</span><span class="cm-leg-item" data-leg="amber"><i class="cm-sw is-dash"></i>ระยะห่าง r (${tb.distanceUnitTh})</span>`;
+      if (c2d.innerHTML !== wantC2) c2d.innerHTML = wantC2;
+    }
     setIn('slMassQ', state.massRatioQ); setVal('slMassQVal', state.massRatioQ.toFixed(3));
     setIn('slTbEcc', state.twoBodyEcc); setVal('slTbEccVal', state.twoBodyEcc.toFixed(2));
     setVal('cm2AReadout', `${tb.barycenterExternal ? 'นอกดาวหลัก' : 'ภายในดาวหลัก'} • P = ${tb.periodDisplay.toFixed(tb.unitSystem === 'planet-moon' ? 2 : 1)} ${tb.periodUnitTh} • v₂ = ${tb.v2Kms.toFixed(2)} km/s`);
@@ -435,10 +448,10 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     setIn('slCrMu', state.cr3bpMu); setVal('slCrMuVal', state.cr3bpMu.toFixed(3));
     setVal('cm3AReadout', `M₁/M₂ = ${ratioTxt}${disp.isMagnifiedVisual ? ' (ขยายภาพ)' : ''} • L4/L5: ${disp.isL45Stable ? 'เสถียร' : 'ไม่เสถียร'}`);
 
-    const rc = solveRocheLimit({ rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
+    const rc = solveRocheLimit({ primaryId: state.rochePrimaryId, rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
     setIn('slRocheD', state.rocheDistanceRp); setVal('slRocheDVal', `${state.rocheDistanceRp.toFixed(2)} R`);
     setIn('slRocheRho', state.rocheRhoRatio); setVal('slRocheRhoVal', state.rocheRhoRatio.toFixed(2));
-    setVal('cm3BReadout', `${rc.disruptionLabelTh} • ระยะโรช = ${rc.dActiveRp.toFixed(2)} R`);
+    setVal('cm3BReadout', `${rc.primaryNameTh}: ${rc.disruptionLabelTh} • ระยะโรช = ${rc.dActiveRp.toFixed(2)} R`);
 
     const prSat = SATELLITE_PRESETS[state.satPresetId] || SATELLITE_PRESETS.leo;
     const sat = solveSatelliteOrbit({ presetId: state.satPresetId, altitudeKm: state.satAltitudeKm, ecc: state.satEcc, incDeg: state.satIncDeg, argPeriDeg: prSat.argPeriDeg, deltaVKms: state.satDeltaVKms, planeChangeDeg: state.satPlaneChangeDeg });
@@ -464,6 +477,10 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     document.querySelectorAll('[data-tb-preset]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-tb-preset') === state.twoBodyPresetId));
     document.querySelectorAll('[data-cr-preset]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cr-preset') === state.cr3bpPresetId));
     document.querySelectorAll('[data-cr-frame]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cr-frame') === state.cr3bpFrame));
+    document.querySelectorAll('[data-cr-surface]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-cr-surface') === state.cr3bpSurfaceMode));
+    const eqChk = document.getElementById('chkCrEquipotential');
+    if (eqChk) eqChk.checked = state.cr3bpShowEquipotential !== false;
+    document.querySelectorAll('[data-roche-primary]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-roche-primary') === state.rochePrimaryId));
     document.querySelectorAll('[data-roche-type]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-roche-type') === state.rocheBodyType));
     document.querySelectorAll('[data-sat-preset]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-sat-preset') === state.satPresetId));
     document.querySelectorAll('[data-ga-side]').forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-ga-side') === state.gaApproachSide));
@@ -489,7 +506,8 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
         setVal('cmMechTitle', mech.title);
         const fEl = document.getElementById('cmMechFormula');
         if (fEl) fEl.innerHTML = texToHtml(mech.formulaLatex, false);
-        setVal('cmMechBody', mech.body);
+        const bEl = document.getElementById('cmMechBody');
+        if (bEl && bEl.innerHTML !== mech.body) bEl.innerHTML = mech.body;
       }
       evaluateActiveMission();
     }
@@ -546,6 +564,9 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
         if (state.activeMode === 'mode2') state.mode2SubView = key;
         if (state.activeMode === 'mode3') state.mode3SubView = key;
         if (state.activeMode === 'mode4') state.mode4SubView = key;
+        if (key === '1A' && lastCamSub !== '1A') Object.assign(cam, getDefaultCamForSubview('1A'));
+        else if (key !== '1A' && lastCamSub === '1A') Object.assign(cam, getDefaultCamForSubview(key));
+        lastCamSub = key;
         syncParamGroups();
         renderSubViewBar();
         miniUserToggled = false;
@@ -589,6 +610,10 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
       btn.setAttribute('aria-selected', String(active));
       btn.classList.toggle('is-active', active);
     });
+    const nextSub = getActiveParamSubview(state);
+    if (nextSub === '1A' && lastCamSub !== '1A') Object.assign(cam, getDefaultCamForSubview('1A'));
+    else if (nextSub !== '1A' && lastCamSub === '1A') Object.assign(cam, getDefaultCamForSubview(nextSub));
+    lastCamSub = nextSub;
     syncParamGroups();
     renderSubViewBar();
     miniUserToggled = false;
@@ -872,6 +897,21 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
   document.querySelectorAll('[data-cr-frame]').forEach((b) => b.addEventListener('click', () => {
     state.cr3bpFrame = b.getAttribute('data-cr-frame'); noteAttempt(); updateReadoutsAndHud(); renderFrame();
   }));
+  document.querySelectorAll('[data-cr-surface]').forEach((b) => b.addEventListener('click', () => {
+    state.cr3bpSurfaceMode = b.getAttribute('data-cr-surface'); noteAttempt(); updateReadoutsAndHud(); renderFrame();
+  }));
+  document.getElementById('chkCrEquipotential')?.addEventListener('change', (e) => {
+    state.cr3bpShowEquipotential = Boolean(e.target.checked); noteAttempt(); updateReadoutsAndHud(); renderFrame();
+  });
+  document.querySelectorAll('[data-roche-primary]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-roche-primary');
+    const pr = ROCHE_PRIMARY_PRESETS[id];
+    if (!pr) return;
+    state.rochePrimaryId = id;
+    state.rocheRhoRatio = pr.defaultRhoRatio;
+    expandForPatch({ rocheRhoRatio: pr.defaultRhoRatio });
+    noteAttempt(); updateReadoutsAndHud(); renderFrame();
+  }));
   document.querySelectorAll('[data-roche-type]').forEach((b) => b.addEventListener('click', () => {
     state.rocheBodyType = b.getAttribute('data-roche-type'); noteAttempt(); updateReadoutsAndHud(); renderFrame();
   }));
@@ -975,6 +1015,10 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     lastMissionSig = '';
     syncLayerCheckboxes();
     syncViewModeUi();
+    const nextSub = getActiveParamSubview(state);
+    if (nextSub === '1A' && lastCamSub !== '1A') Object.assign(cam, getDefaultCamForSubview('1A'));
+    else if (nextSub !== '1A' && lastCamSub === '1A') Object.assign(cam, getDefaultCamForSubview(nextSub));
+    lastCamSub = nextSub;
     syncParamGroups();
     renderSubViewBar();
     if (quickBarOpen) renderQuickBar();
@@ -1064,7 +1108,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     renderFrame();
   });
   document.getElementById('btnResetCam')?.addEventListener('click', () => {
-    cam.yawDeg = 28; cam.pitchDeg = 30; cam.zoom = 1.0;
+    Object.assign(cam, getDefaultCamForSubview(getActiveParamSubview(state)));
     renderFrame();
   });
 
@@ -1073,19 +1117,19 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     const sub = getActiveParamSubview(state);
     let html = '';
     if (sub === '1A' || sub === '1B') {
-      html = `<div class="pl-quick-item"><label for="qbEta">อัตราส่วน η <strong id="qbEtaVal">${state.eta.toFixed(2)}</strong></label><input type="range" id="qbEta" min="0.4" max="2.0" step="0.01" value="${state.eta}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbEta"><span class="pl-q-lbl">อัตราส่วน η</span><strong id="qbEtaVal">${state.eta.toFixed(2)}</strong></label><input type="range" id="qbEta" min="0.4" max="2.0" step="0.01" value="${state.eta}"></div>`;
     } else if (sub === '2A') {
-      html = `<div class="pl-quick-item"><label for="qbQ">อัตราส่วนมวล q <strong id="qbQVal">${state.massRatioQ.toFixed(3)}</strong></label><input type="range" id="qbQ" min="0.01" max="1.0" step="0.005" value="${state.massRatioQ}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbQ"><span class="pl-q-lbl">อัตราส่วนมวล <i>q</i></span><strong id="qbQVal">${state.massRatioQ.toFixed(3)}</strong></label><input type="range" id="qbQ" min="0.01" max="1.0" step="0.005" value="${state.massRatioQ}"></div>`;
     } else if (sub === '2B') {
-      html = `<div class="pl-quick-item"><label for="qbInc">มุมเอียง i <strong id="qbIncVal">${Math.round(state.elemIncDeg)}°</strong></label><input type="range" id="qbInc" min="0" max="180" step="1" value="${state.elemIncDeg}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbInc"><span class="pl-q-lbl">มุมเอียง <i>i</i></span><strong id="qbIncVal">${Math.round(state.elemIncDeg)}°</strong></label><input type="range" id="qbInc" min="0" max="180" step="1" value="${state.elemIncDeg}"></div>`;
     } else if (sub === '3A') {
-      html = `<div class="pl-quick-item"><label for="qbMu">พารามิเตอร์ μ <strong id="qbMuVal">${state.cr3bpMu.toFixed(3)}</strong></label><input type="range" id="qbMu" min="0.005" max="0.08" step="0.001" value="${state.cr3bpMu}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbMu"><span class="pl-q-lbl">พารามิเตอร์ μ</span><strong id="qbMuVal">${state.cr3bpMu.toFixed(3)}</strong></label><input type="range" id="qbMu" min="0.005" max="0.08" step="0.001" value="${state.cr3bpMu}"></div>`;
     } else if (sub === '3B') {
-      html = `<div class="pl-quick-item"><label for="qbRd">ระยะห่าง d <strong id="qbRdVal">${state.rocheDistanceRp.toFixed(2)} R</strong></label><input type="range" id="qbRd" min="1.2" max="4.2" step="0.05" value="${state.rocheDistanceRp}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbRd"><span class="pl-q-lbl">ระยะห่าง <i>d</i></span><strong id="qbRdVal">${state.rocheDistanceRp.toFixed(2)} R</strong></label><input type="range" id="qbRd" min="1.2" max="4.2" step="0.05" value="${state.rocheDistanceRp}"></div>`;
     } else if (sub === '4A') {
-      html = `<div class="pl-quick-item"><label for="qbAlt">ความสูง h <strong id="qbAltVal">${Math.round(state.satAltitudeKm)} km</strong></label><input type="range" id="qbAlt" min="250" max="40000" step="100" value="${state.satAltitudeKm}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbAlt"><span class="pl-q-lbl">ความสูง <i>h</i></span><strong id="qbAltVal">${Math.round(state.satAltitudeKm)} km</strong></label><input type="range" id="qbAlt" min="250" max="40000" step="100" value="${state.satAltitudeKm}"></div>`;
     } else {
-      html = `<div class="pl-quick-item"><label for="qbRp">ระยะเฉียด r<sub>p</sub> <strong id="qbRpVal">${state.gaRpRadii.toFixed(1)} R</strong></label><input type="range" id="qbRp" min="1.4" max="8.0" step="0.1" value="${state.gaRpRadii}"></div>`;
+      html = `<div class="pl-quick-item"><label for="qbRp"><span class="pl-q-lbl">ระยะเฉียด <i>r</i><sub>p</sub></span><strong id="qbRpVal">${state.gaRpRadii.toFixed(1)} R</strong></label><input type="range" id="qbRp" min="1.4" max="8.0" step="0.1" value="${state.gaRpRadii}"></div>`;
     }
     html += `<button type="button" class="pl-quick-sheet-btn" id="qbAllBtn">ปรับค่าทั้งหมด</button>`;
     quickBar.innerHTML = html;
@@ -1195,8 +1239,8 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     if (state.viewMode === 'diagram' || webglFellBack) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); cam.yawDeg = ((cam.yawDeg - 8) % 360 + 360) % 360; renderFrame(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); cam.yawDeg = (cam.yawDeg + 8) % 360; renderFrame(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); cam.pitchDeg = Math.min(82, cam.pitchDeg + 6); renderFrame(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); cam.pitchDeg = Math.max(8, cam.pitchDeg - 6); renderFrame(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cam.pitchDeg = Math.min(85, cam.pitchDeg + 6); renderFrame(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); cam.pitchDeg = Math.max(-80, cam.pitchDeg - 6); renderFrame(); }
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); cam.zoom = Math.min(2.6, cam.zoom * 1.1); renderFrame(); }
     else if (e.key === '-') { e.preventDefault(); cam.zoom = Math.max(0.55, cam.zoom * 0.9); renderFrame(); }
   });
@@ -1243,7 +1287,7 @@ export function initCelestialMechanicsApp({ initAuroraSidebar, toggleColorMode }
     ids: { embedOpenBtn: 'cmEmbedOpenBtn', touchOrbitBtn: 'cmTouchOrbitBtn' },
     getActiveSubView: () => getActiveParamSubview(state),
     // Exact 4-arg exportDiagramPng adapter (c, rect, s, opts)
-    renderDiagram2D: (c, rect, s, opts) => renderDiagram2D(c, rect.w, rect.h, s, opts?.printWhite ? false : isDarkMode(), { resetOverlays: false }),
+    renderDiagram2D: (c, rect, s, opts) => renderDiagram2D(c, rect.w, rect.h, s, opts?.printWhite ? false : isDarkMode(), { resetOverlays: false, printWhite: Boolean(opts?.printWhite) }),
     setPlaying,
     syncViewModeUi,
     updateHud: updateReadoutsAndHud,

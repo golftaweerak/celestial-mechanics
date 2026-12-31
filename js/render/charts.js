@@ -8,22 +8,28 @@
  */
 
 import { prepChartCanvas, getChartPalette, drawChartFrame, drawSeriesCurve } from '../../share/physics-charts-core.js?v=13';
-import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=3';
-import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=3';
-import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=3';
-import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=3';
+import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=4';
+import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=4';
+import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=4';
+import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=4';
+
+function getCmSeriesColors(isDark) {
+  return isDark
+    ? { cyan: '#38bdf8', emerald: '#34d399', amber: '#fbbf24', orange: '#fb923c', violet: '#c084fc', rose: '#fb7185' }
+    : { cyan: '#0369a1', emerald: '#047857', amber: '#b45309', orange: '#c2410c', violet: '#6d28d9', rose: '#be123c' };
+}
 
 function drawRightYAxis(ctx, frame, { ticks = [], color = '#fbbf24', title = '' } = {}) {
   const x = frame.pad.l + frame.pw;
   ctx.save();
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.moveTo(x, frame.pad.t);
   ctx.lineTo(x, frame.pad.t + frame.ph);
   ctx.stroke();
 
-  ctx.font = "600 9.5px 'Sarabun', 'Kanit', sans-serif";
+  ctx.font = "700 10.5px 'Sarabun', 'Kanit', sans-serif";
   ctx.fillStyle = color;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -36,15 +42,17 @@ function drawRightYAxis(ctx, frame, { ticks = [], color = '#fbbf24', title = '' 
     ctx.fillText(tk.label, x + 6, py);
   }
   if (title) {
+    ctx.font = "700 11px 'Sarabun', 'Kanit', sans-serif";
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(title, x + frame.pad.r - 4, frame.pad.t - 4);
+    ctx.fillText(title, x + frame.pad.r - 4, frame.pad.t - 6);
   }
   ctx.restore();
 }
 
 export function renderLiveCharts(state, isDark = true) {
   const pal = getChartPalette(isDark);
+  const sc = getCmSeriesColors(isDark);
 
   // Chart 1: Effective Potential U_eff(r) & Specific Energy ε (h = const)
   const c1 = prepChartCanvas('cmChartPotential', 280, 195);
@@ -55,34 +63,30 @@ export function renderLiveCharts(state, isDark = true) {
     const yMin = Math.min(-75, pot.uMinKm2S2 * 1.25);
     const yMax = Math.max(30, conic.specEnergyKm2S2 + 16);
     const frame = drawChartFrame(ctx, w, h, {
-      pad: { l: 44, r: 16, t: 22, b: 32 },
+      pad: { l: 46, r: 16, t: 24, b: 34 },
       xMin: 0.65, xMax: 5.0, yMin, yMax,
       xLabel: 'r / Rₑ (h คงที่)', yLabel: 'km²/s²',
       xTicks: 5, yTicks: 4,
       xFormat: (v) => v.toFixed(1),
       yFormat: (v) => String(Math.round(v)),
-      pal
+      pal: { ...pal, ink: sc.cyan }
     });
-    // Earth surface barrier r = 1.0 RE
     const x1 = frame.toX(1.0);
     ctx.save();
-    ctx.strokeStyle = 'rgba(249,115,22,0.6)';
+    ctx.strokeStyle = sc.orange;
     ctx.setLineDash([4, 3]);
     ctx.beginPath(); ctx.moveTo(x1, frame.toY(yMax)); ctx.lineTo(x1, frame.toY(yMin)); ctx.stroke();
     ctx.restore();
 
-    drawSeriesCurve(ctx, frame, pot.curve.map((p) => ({ x: p.rRe, y: Math.max(yMin, Math.min(yMax, p.uEffKm2S2)) })), { color: pal.es, lineWidth: 2.2 });
+    drawSeriesCurve(ctx, frame, pot.curve.map((p) => ({ x: p.rRe, y: Math.max(yMin, Math.min(yMax, p.uEffKm2S2)) })), { color: sc.cyan, lineWidth: 2.3 });
+    const eCol = sc.amber;
     drawSeriesCurve(ctx, frame, [{ x: 0.65, y: conic.specEnergyKm2S2 }, { x: 5.0, y: conic.specEnergyKm2S2 }], {
-      color: conic.isClosedBoundOrbit ? pal.ek : pal.ep,
-      lineWidth: 1.9,
-      dashed: true,
+      color: eCol, lineWidth: 2.0, dashed: true,
       markerPt: pot.rPeriRe && pot.rPeriRe >= 0.65 && pot.rPeriRe <= 5.0 ? { x: pot.rPeriRe, y: conic.specEnergyKm2S2 } : null
     });
     if (pot.rApoRe && pot.rApoRe >= 0.65 && pot.rApoRe <= 5.0) {
-      ctx.fillStyle = pal.ek;
-      ctx.beginPath();
-      ctx.arc(frame.toX(pot.rApoRe), frame.toY(conic.specEnergyKm2S2), 3.8, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = eCol;
+      ctx.beginPath(); ctx.arc(frame.toX(pot.rApoRe), frame.toY(conic.specEnergyKm2S2), 4.0, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -97,24 +101,24 @@ export function renderLiveCharts(state, isDark = true) {
     const rMax = Math.max(0.5, ...pts.map((p) => p.rDisplay)) * 1.18;
     const rToY = (r) => -maxV + (r / rMax) * (2 * maxV);
     const frame = drawChartFrame(ctx, w, h, {
-      pad: { l: 44, r: 44, t: 22, b: 32 },
+      pad: { l: 46, r: 48, t: 24, b: 34 },
       xMin: 0, xMax: 360, yMin: -maxV, yMax: maxV,
-      xLabel: 'มุมเฉลี่ย M (°)', yLabel: 'vr (km/s)',
+      xLabel: 'มุมเฉลี่ย M (°)', yLabel: 'vᵣ (km/s)',
       xTicks: 4, yTicks: 4,
       xFormat: (v) => String(Math.round(v)),
       yFormat: (v) => (maxV < 5 ? v.toFixed(2) : v.toFixed(1)),
-      pal
+      pal: { ...pal, ink: sc.cyan }
     });
-    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: p.vr1Kms })), { color: pal.es, lineWidth: 2.0, markerPt: { x: state.twoBodyMeanDeg % 360, y: cur.vr1Kms } });
-    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: p.vr2Kms })), { color: pal.ep, lineWidth: 1.8 });
-    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: rToY(p.rDisplay) })), { color: pal.ek, lineWidth: 1.5, dashed: true });
+    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: p.vr1Kms })), { color: sc.cyan, lineWidth: 2.2, markerPt: { x: state.twoBodyMeanDeg % 360, y: cur.vr1Kms } });
+    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: p.vr2Kms })), { color: sc.emerald, lineWidth: 2.0 });
+    drawSeriesCurve(ctx, frame, pts.map((p) => ({ x: p.phaseDeg, y: rToY(p.rDisplay) })), { color: sc.amber, lineWidth: 1.7, dashed: true });
     drawRightYAxis(ctx, frame, {
       ticks: [
         { yVal: rToY(0), label: '0' },
         { yVal: rToY(rMax * 0.5), label: (rMax * 0.5).toFixed(rMax < 10 ? 1 : 0) },
         { yVal: rToY(rMax), label: rMax.toFixed(rMax < 10 ? 1 : 0) }
       ],
-      color: pal.ek,
+      color: sc.amber,
       title: `r (${cur.distanceUnitTh})`
     });
   }
@@ -128,40 +132,39 @@ export function renderLiveCharts(state, isDark = true) {
       const prof = sampleCollinearPotentialProfile(state.cr3bpMu, 120);
       const lg = solveLagrangePoints(state.cr3bpMu);
       const frame = drawChartFrame(ctx, w, h, {
-        pad: { l: 44, r: 18, t: 22, b: 32 },
+        pad: { l: 46, r: 18, t: 24, b: 34 },
         xMin: -1.6, xMax: 1.6, yMin: -4.5, yMax: -1.0,
-        xLabel: 'แกน x/a (CR3BP)', yLabel: 'Φeff',
+        xLabel: 'แกน x/a (CR3BP)', yLabel: 'Φₑff',
         xTicks: 4, yTicks: 4,
         xFormat: (v) => v.toFixed(1),
         yFormat: (v) => v.toFixed(1),
-        pal
+        pal: { ...pal, ink: sc.cyan }
       });
-      drawSeriesCurve(ctx, frame, prof.map((p) => ({ x: p.x, y: p.phi })), { color: pal.es, lineWidth: 2.2, markerPt: { x: lg.L1.x, y: Math.max(-4.5, lg.L1.phi) } });
-      drawSeriesCurve(ctx, frame, [{ x: -1.6, y: lg.L1.phi }, { x: 1.6, y: lg.L1.phi }], { color: pal.p, lineWidth: 1.4, dashed: true });
+      drawSeriesCurve(ctx, frame, prof.map((p) => ({ x: p.x, y: p.phi })), { color: sc.cyan, lineWidth: 2.3, markerPt: { x: lg.L1.x, y: Math.max(-4.5, lg.L1.phi) } });
+      drawSeriesCurve(ctx, frame, [{ x: -1.6, y: lg.L1.phi }, { x: 1.6, y: lg.L1.phi }], { color: sc.violet, lineWidth: 1.6, dashed: true });
       [lg.L2, lg.L3].forEach((pt) => {
-        ctx.fillStyle = pal.p;
-        ctx.beginPath(); ctx.arc(frame.toX(pt.x), frame.toY(Math.max(-4.5, pt.phi)), 3.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = sc.violet;
+        ctx.beginPath(); ctx.arc(frame.toX(pt.x), frame.toY(Math.max(-4.5, pt.phi)), 4.0, 0, Math.PI * 2); ctx.fill();
       });
     } else {
-      const rc = solveRocheLimit({ rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
+      const rc = solveRocheLimit({ primaryId: state.rochePrimaryId, rhoRatio: state.rocheRhoRatio, distanceRp: state.rocheDistanceRp, bodyType: state.rocheBodyType });
       const pts = [];
       for (let i = 0; i <= 70; i += 1) {
         const d = 1.2 + (i / 70) * 3.2;
         pts.push({ x: d, y: Math.min(4.2, Math.pow(rc.dActiveRp / d, 3)) });
       }
       const frame = drawChartFrame(ctx, w, h, {
-        pad: { l: 44, r: 18, t: 22, b: 32 },
+        pad: { l: 46, r: 18, t: 24, b: 34 },
         xMin: 1.2, xMax: 4.4, yMin: 0, yMax: 4.4,
         xLabel: 'ระยะห่าง d / R', yLabel: 'ไทดัล / ยึดตัว',
         xTicks: 4, yTicks: 4,
         xFormat: (v) => v.toFixed(1),
         yFormat: (v) => `${v.toFixed(1)}×`,
-        pal
+        pal: { ...pal, ink: sc.cyan }
       });
-      drawSeriesCurve(ctx, frame, [{ x: 1.2, y: 1 }, { x: 4.4, y: 1 }], { color: pal.ep, lineWidth: 1.3, dashed: true });
-      drawSeriesCurve(ctx, frame, pts, { color: pal.es, lineWidth: 2.2, markerPt: { x: Math.min(4.4, Math.max(1.2, rc.distanceRp)), y: Math.min(4.2, rc.tidalRatio) } });
-      // Rigid & Fluid Roche threshold vertical markers
-      for (const [val, col] of [[rc.dRigidRp, pal.ep], [rc.dFluidRp, pal.p]]) {
+      drawSeriesCurve(ctx, frame, [{ x: 1.2, y: 1 }, { x: 4.4, y: 1 }], { color: sc.emerald, lineWidth: 1.4, dashed: true });
+      drawSeriesCurve(ctx, frame, pts, { color: sc.cyan, lineWidth: 2.3, markerPt: { x: Math.min(4.4, Math.max(1.2, rc.distanceRp)), y: Math.min(4.2, rc.tidalRatio) } });
+      for (const [val, col] of [[rc.dRigidRp, sc.emerald], [rc.dFluidRp, sc.violet]]) {
         if (val >= 1.2 && val <= 4.4) {
           ctx.save();
           ctx.strokeStyle = col;
@@ -190,31 +193,30 @@ export function renderLiveCharts(state, isDark = true) {
     const pToY = (pHr) => 2.0 + Math.min(1, pHr / 30) * 6.8;
     const curCirc = solveSatelliteOrbit({ altitudeKm: state.satAltitudeKm, ecc: 0, incDeg: 0 });
     const frame = drawChartFrame(ctx, w, h, {
-      pad: { l: 42, r: 44, t: 22, b: 32 },
+      pad: { l: 44, r: 46, t: 24, b: 34 },
       xMin: 0, xMax: 42, yMin: 2.0, yMax: 8.8,
       xLabel: 'ความสูง h (พัน km, e=0)', yLabel: 'v (km/s)',
       xTicks: 4, yTicks: 4,
       xFormat: (v) => String(Math.round(v)),
       yFormat: (v) => v.toFixed(1),
-      pal
+      pal: { ...pal, ink: sc.amber }
     });
-    // Vertical reference callouts: LEO 0.4k, GPS 20.2k, GEO 35.8k
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.34)' : 'rgba(71,85,105,0.32)';
+    ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.34)' : 'rgba(71,85,105,0.34)';
     for (const [altK, lbl] of [[0.4, 'LEO'], [20.2, 'GPS'], [35.786, 'GEO']]) {
       const px = frame.toX(altK);
       ctx.beginPath(); ctx.moveTo(px, frame.toY(2.0)); ctx.lineTo(px, frame.toY(8.8)); ctx.stroke();
-      ctx.font = "600 8.5px 'Sarabun', 'Kanit', sans-serif";
-      ctx.fillStyle = pal.muted;
+      ctx.font = "700 9px 'Sarabun', 'Kanit', sans-serif";
+      ctx.fillStyle = isDark ? '#cbd5e1' : '#334155';
       ctx.textAlign = altK < 2 ? 'left' : 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(lbl, px + (altK < 2 ? 2 : 0), frame.toY(8.8) + 2);
     }
     ctx.restore();
 
-    drawSeriesCurve(ctx, frame, ptsV, { color: pal.ek, lineWidth: 2.2, markerPt: { x: state.satAltitudeKm / 1000, y: curCirc.vCircKms } });
-    drawSeriesCurve(ctx, frame, ptsP.map((p) => ({ x: p.x, y: pToY(p.y) })), { color: pal.p, lineWidth: 1.8, dashed: true, markerPt: { x: state.satAltitudeKm / 1000, y: pToY(curCirc.periodHr) } });
+    drawSeriesCurve(ctx, frame, ptsV, { color: sc.amber, lineWidth: 2.3, markerPt: { x: state.satAltitudeKm / 1000, y: curCirc.vCircKms } });
+    drawSeriesCurve(ctx, frame, ptsP.map((p) => ({ x: p.x, y: pToY(p.y) })), { color: sc.violet, lineWidth: 1.9, dashed: true, markerPt: { x: state.satAltitudeKm / 1000, y: pToY(curCirc.periodHr) } });
     drawRightYAxis(ctx, frame, {
       ticks: [
         { yVal: pToY(0), label: '0' },
@@ -222,7 +224,7 @@ export function renderLiveCharts(state, isDark = true) {
         { yVal: pToY(23.93), label: '23.9' },
         { yVal: pToY(30), label: '30' }
       ],
-      color: pal.p,
+      color: sc.violet,
       title: 'P (ชม.)'
     });
   }
