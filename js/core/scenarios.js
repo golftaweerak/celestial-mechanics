@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=4';
-import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=4';
-import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=4';
-import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=4';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=5';
+import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=5';
+import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=5';
+import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=5';
 
 export const CM_BRIDGE_SCHEMA = {
   defaultSub: '1A',

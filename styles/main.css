@@ -85,11 +85,13 @@ html[data-color-mode="light"]:not(.dark) .pl-sb-tab.is-active {
 
 /* Mobile 100% opaque bottom sheet guard */
 @media (max-width: 1099px) and (min-height: 541px) {
-  .gg-aurora-sidebar .gg-aurora-surface,
-  .gg-aurora-sidebar .gg-sidebar-header {
+  .gg-aurora-sidebar .gg-aurora-surface {
     background: var(--cm-sb-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+  }
+  .gg-aurora-sidebar .gg-sidebar-header {
+    background: transparent !important;
   }
 }
 

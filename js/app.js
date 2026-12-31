@@ -6,33 +6,33 @@
  * Natural Earth redraw hook, throttled aria-live DOM updates, keyboard & compare-pane scoping.
  */
 
-import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=4';
-import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=4';
-import { CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay } from './core/physics-lagrange-roche.js?v=4';
+import { solveConicFromLaunch, applyTurntableDrag } from './core/physics-conics-energy.js?v=5';
+import { TWO_BODY_PRESETS, solveTwoBodySystem, solveOrbitalElements3D } from './core/physics-twobody-elements.js?v=5';
+import { CR3BP_PRESETS, ROCHE_PRIMARY_PRESETS, solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay } from './core/physics-lagrange-roche.js?v=5';
 import {
   SATELLITE_PRESETS,
   R_EARTH_EQ_KM,
   solveSatelliteOrbit,
   compareHohmannVsBiElliptic,
   solveGravityAssist
-} from './core/physics-maneuvers-satellites.js?v=4';
+} from './core/physics-maneuvers-satellites.js?v=5';
 import {
   CM_BRIDGE_SCHEMA,
   QUICK_SCENARIOS,
   GLOSSARY_TERMS,
   getActiveParamSubview,
   computeDynamicMechanismSummary
-} from './core/scenarios.js?v=4';
+} from './core/scenarios.js?v=5';
 import {
   createInitialState,
   LAB_MISSIONS,
   canUnlockMissionSolve,
   evaluateMission
-} from './core/missions.js?v=4';
-import { renderDiagram2D, setDiagram2DRedrawCallback } from './render/diagram-2d.js?v=4';
-import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=4';
-import { renderMiniChart } from './render/mini-chart.js?v=4';
-import { renderLiveCharts } from './render/charts.js?v=4';
+} from './core/missions.js?v=5';
+import { renderDiagram2D, setDiagram2DRedrawCallback } from './render/diagram-2d.js?v=5';
+import { renderCelestial3D, setCelestial3DRedrawCallback, disposeCelestial3D } from './render/diorama-celestial-3d.js?v=5';
+import { renderMiniChart } from './render/mini-chart.js?v=5';
+import { renderLiveCharts } from './render/charts.js?v=5';
 import { renderStaticMath, texToHtml } from '../share/math-core.js?v=13';
 import { parseSimBridgeParams } from '../share/sim-bridge.js?v=13';
 import { attachSharedLabControls, initPhysicsGoldenUx, syncCameraHintTip } from '../share/physics-lab-shell.js?v=13';

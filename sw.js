@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'celestial-mechanics-';
-const CACHE_NAME = 'celestial-mechanics-v4';
+const CACHE_NAME = 'celestial-mechanics-v5';
 
 const PRECACHE_URLS = [
   './',
