@@ -36,19 +36,19 @@ import {
   solveEffectivePotential,
   computeRadialOscillationAtPhase,
   DEG2RAD
-} from '../core/physics-conics-energy.js?v=2';
+} from '../core/physics-conics-energy.js?v=3';
 import {
   TWO_BODY_PRESETS,
   solveTwoBodySystem,
   solveOrbitalElements3D,
   sampleOrbitalEllipse3D
-} from '../core/physics-twobody-elements.js?v=2';
+} from '../core/physics-twobody-elements.js?v=3';
 import {
   CR3BP_PRESETS,
   cr3bpPotential,
   solveLagrangePoints,
   solveRocheLimit
-} from '../core/physics-lagrange-roche.js?v=2';
+} from '../core/physics-lagrange-roche.js?v=3';
 import {
   R_EARTH_EQ_KM,
   GEO_RADIUS_KM,
@@ -58,14 +58,14 @@ import {
   evaluateSatelliteAtTime,
   solveGravityAssist,
   sampleGravityAssistHyperbola
-} from '../core/physics-maneuvers-satellites.js?v=2';
+} from '../core/physics-maneuvers-satellites.js?v=3';
 import {
   drawCleanLabel,
   getCleanLabelColors,
   labelCollisionGuard,
   measureCleanLabel
 } from '../../share/canvas-labels.js?v=13';
-import { getActiveParamSubview } from '../core/scenarios.js?v=2';
+import { getActiveParamSubview } from '../core/scenarios.js?v=3';
 import {
   drawBackdrop,
   drawVirialInset,
@@ -74,7 +74,7 @@ import {
   filterLabelsOutsideRects,
   resetCmOverlayRects,
   recordCmOverlayRect
-} from './diagram-2d.js?v=2';
+} from './diagram-2d.js?v=3';
 
 export const SLIM_VECTOR_SPEC = Object.freeze({
   shaftRadius: 0.016,

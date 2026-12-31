@@ -49,7 +49,7 @@ export const SATELLITE_PRESETS = Object.freeze({
     ecc: 0.0,
     incDeg: 0.0,
     argPeriDeg: 0,
-    descTh: 'สูง 35,786 km คาบเท่าวันดาราคติ 23 ชม. 56 นาที 4 วิ (86,164 s)'
+    descTh: 'สูง 35,786 km คาบเท่าวันดาราคติ 23 ชม. 56 นาที 4 วินาที (86,164 s)'
   }
 });
 

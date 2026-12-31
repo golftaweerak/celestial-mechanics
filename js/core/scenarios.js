@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=2';
-import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=2';
-import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=2';
-import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=2';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=3';
+import { solveTwoBodySystem, solveOrbitalElements3D, TWO_BODY_PRESETS } from './physics-twobody-elements.js?v=3';
+import { solveLagrangePoints, solveRocheLimit, getCr3bpPresetDisplay, CR3BP_PRESETS, ROUTH_MASS_RATIO_CRIT } from './physics-lagrange-roche.js?v=3';
+import { solveSatelliteOrbit, solveGravityAssist, SATELLITE_PRESETS } from './physics-maneuvers-satellites.js?v=3';
 
 export const CM_BRIDGE_SCHEMA = {
   defaultSub: '1A',
@@ -116,7 +116,7 @@ export const QUICK_SCENARIOS = Object.freeze([
   {
     id: 'geo-stationary',
     titleTh: 'ดาวเทียมค้างฟ้า GEO (35,786 km)',
-    descTh: 'คาบโคจรเท่ากับวันดาราคติ 23 ชม. 56 นาที 4 วิ จึงลอยนิ่งเหนือเส้นศูนย์สูตร',
+    descTh: 'คาบโคจรเท่ากับวันดาราคติ 23 ชม. 56 นาที 4 วินาที จึงลอยนิ่งเหนือเส้นศูนย์สูตร',
     patch: { activeMode: 'mode4', mode4SubView: '4A', satPresetId: 'geo', satAltitudeKm: 35786, satEcc: 0.0, satIncDeg: 0.0, satDeltaVKms: 0 }
   },
   {
@@ -189,7 +189,7 @@ export const GLOSSARY_TERMS = Object.freeze({
     title: 'วงโคจรค้างฟ้า (GEO)',
     formulaLatex: 'r_{\\text{GEO}} = \\left(\\frac{\\mu}{\\omega_E^2}\\right)^{1/3} \\approx 42{,}164\\text{ km}',
     definition: 'ดาวเทียมโคจรเหนือเส้นศูนย์สูตร (i = 0°) ที่ความสูง 35,786 km มีคาบเท่ากับวันดาราคติของโลก (86,164 s) จึงปรากฏนิ่งเทียบตำแหน่งบนพื้นโลก',
-    body: 'ความสูง 35,786 km เหนือเส้นศูนย์สูตร คาบเท่าวันดาราคติ 23 ชม. 56 นาที 4 วิ (86,164 s)'
+    body: 'ความสูง 35,786 km เหนือเส้นศูนย์สูตร คาบเท่าวันดาราคติ 23 ชม. 56 นาที 4 วินาที (86,164 s)'
   },
   GravityAssist: {
     term: 'การเหวี่ยงตัวด้วยความโน้มถ่วง',
@@ -214,7 +214,7 @@ export function computeDynamicMechanismSummary(state) {
     const c = solveConicFromLaunch({ r0Re: state.r0Re, eta: state.eta, gammaDeg: state.gammaDeg });
     return {
       title: 'หลุมศักย์ยังผล & ทฤษฎีบทวิเรียล',
-      formulaLatex: 'U_{\\text{eff}}(r) = -\\frac{\\mu}{r} + \\frac{h^2}{2r^2},\\; 2⟨K⟩ + ⟨U⟩ = 0',
+      formulaLatex: 'U_{\\text{eff}}(r) = -\\frac{\\mu}{r} + \\frac{h^2}{2r^2},\\; 2\\langle K \\rangle + \\langle U \\rangle = 0',
       body: c.isClosedBoundOrbit
         ? `⟨K⟩ = ${c.virialAvgK.toFixed(1)} • ⟨U⟩ = ${c.virialAvgU.toFixed(1)} • E = ${c.specEnergyKm2S2.toFixed(1)} km²/s² (2⟨K⟩ + ⟨U⟩ = 0)`
         : `ไม่ใช่วงโคจรปิดเสถียร (${c.regimeTh}): ε = ${c.specEnergyKm2S2.toFixed(1)} km²/s² • v∞ = ${c.vInfKms.toFixed(2)} km/s`

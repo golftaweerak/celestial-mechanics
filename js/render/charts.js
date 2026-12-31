@@ -8,10 +8,10 @@
  */
 
 import { prepChartCanvas, getChartPalette, drawChartFrame, drawSeriesCurve } from '../../share/physics-charts-core.js?v=13';
-import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=2';
-import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=2';
-import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=2';
-import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=2';
+import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=3';
+import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=3';
+import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=3';
+import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=3';
 
 function drawRightYAxis(ctx, frame, { ticks = [], color = '#fbbf24', title = '' } = {}) {
   const x = frame.pad.l + frame.pw;
