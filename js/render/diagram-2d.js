@@ -12,21 +12,21 @@ import {
   solveEffectivePotential,
   computeRadialOscillationAtPhase,
   DEG2RAD
-} from '../core/physics-conics-energy.js?v=5';
+} from '../core/physics-conics-energy.js?v=6';
 import {
   TWO_BODY_PRESETS,
   solveTwoBodySystem,
   solveOrbitalElements3D,
   sampleOrbitalEllipse3D,
   sampleOrbitalElementArcs
-} from '../core/physics-twobody-elements.js?v=5';
+} from '../core/physics-twobody-elements.js?v=6';
 import {
   CR3BP_PRESETS,
   ROCHE_PRIMARY_PRESETS,
   solveLagrangePoints,
   extractCr3bpContours,
   solveRocheLimit
-} from '../core/physics-lagrange-roche.js?v=5';
+} from '../core/physics-lagrange-roche.js?v=6';
 import {
   R_EARTH_EQ_KM,
   GEO_RADIUS_KM,
@@ -36,7 +36,7 @@ import {
   evaluateSatelliteAtTime,
   solveGravityAssist,
   sampleGravityAssistHyperbola
-} from '../core/physics-maneuvers-satellites.js?v=5';
+} from '../core/physics-maneuvers-satellites.js?v=6';
 import {
   loadWorldGeoData,
   getGeoData,
@@ -48,7 +48,7 @@ import {
   labelCollisionGuard,
   measureCleanLabel
 } from '../../share/canvas-labels.js?v=13';
-import { getActiveParamSubview } from '../core/scenarios.js?v=5';
+import { getActiveParamSubview } from '../core/scenarios.js?v=6';
 import {
   drawDeepSpaceBackdrop2D,
   drawTexturedPlanet2D,
