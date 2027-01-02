@@ -5,11 +5,11 @@
  */
 
 import { prepChartCanvas, getChartPalette, drawChartFrame, drawSeriesCurve } from '../../share/physics-charts-core.js?v=13';
-import { solveConicFromLaunch, sampleEffectivePotentialCurve, computeRadialOscillationAtPhase } from '../core/physics-conics-energy.js?v=6';
-import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem, solveOrbitalElements3D } from '../core/physics-twobody-elements.js?v=6';
-import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=6';
-import { solveSatelliteOrbit, solveGravityAssist, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=6';
-import { getActiveParamSubview } from '../core/scenarios.js?v=6';
+import { solveConicFromLaunch, sampleEffectivePotentialCurve, computeRadialOscillationAtPhase } from '../core/physics-conics-energy.js?v=7';
+import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem, solveOrbitalElements3D } from '../core/physics-twobody-elements.js?v=7';
+import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=7';
+import { solveSatelliteOrbit, solveGravityAssist, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=7';
+import { getActiveParamSubview } from '../core/scenarios.js?v=7';
 
 export function computeMiniChartSeries(state) {
   const sub = getActiveParamSubview(state);
