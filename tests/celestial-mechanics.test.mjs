@@ -625,9 +625,9 @@ test('Architecture Guard: labelCollisionGuard uses { sx, sy } & zero per-frame F
   assert.equal(renderLoop3D.includes('new THREE.BufferAttribute'), false, 'Per-frame BufferAttribute alloc forbidden in renderCelestial3D');
 });
 
-test('PWA & SW: celestial-mechanics-v7 precaches all 14 offline woff2 fonts + Response.error()', () => {
+test('PWA & SW: celestial-mechanics-v8 precaches all 14 offline woff2 fonts + Response.error()', () => {
   const sw = fs.readFileSync(path.join(LAB_ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'celestial-mechanics-v7'"));
+  assert.ok(sw.includes("CACHE_NAME = 'celestial-mechanics-v8'"));
   assert.equal(sw.includes('asia-thailand-50m.topo.json'), false, 'Unused asia-thailand topology must not be precached');
   assert.ok(sw.includes('Response.error()'));
   const allFonts = [
@@ -641,8 +641,8 @@ test('PWA & SW: celestial-mechanics-v7 precaches all 14 offline woff2 fonts + Re
   ];
   for (const f of allFonts) assert.ok(sw.includes(f), `Missing precached font: ${f}`);
   const html = fs.readFileSync(path.join(LAB_ROOT, 'index.html'), 'utf8');
-  assert.ok(html.includes('./styles/main.css?v=7'));
-  assert.ok(html.includes('./js/app.js?v=7'));
+  assert.ok(html.includes('./styles/main.css?v=8'));
+  assert.ok(html.includes('./js/app.js?v=8'));
 });
 
 test('HTML: External ?v=3 pins & Hohmann vs Bi-elliptic UI + Chart 3 toggle wired', () => {

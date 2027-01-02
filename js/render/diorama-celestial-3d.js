@@ -36,7 +36,7 @@ import {
   solveEffectivePotential,
   computeRadialOscillationAtPhase,
   DEG2RAD
-} from '../core/physics-conics-energy.js?v=7';
+} from '../core/physics-conics-energy.js?v=8';
 import {
   TWO_BODY_PRESETS,
   solveTwoBodySystem,
@@ -44,7 +44,7 @@ import {
   sampleOrbitalEllipse3D,
   perifocalToInertial,
   sampleOrbitalElementArcs
-} from '../core/physics-twobody-elements.js?v=7';
+} from '../core/physics-twobody-elements.js?v=8';
 import {
   CR3BP_PRESETS,
   ROCHE_PRIMARY_PRESETS,
@@ -52,7 +52,7 @@ import {
   solveLagrangePoints,
   extractCr3bpContours,
   solveRocheLimit
-} from '../core/physics-lagrange-roche.js?v=7';
+} from '../core/physics-lagrange-roche.js?v=8';
 import {
   R_EARTH_EQ_KM,
   GEO_RADIUS_KM,
@@ -62,14 +62,14 @@ import {
   evaluateSatelliteAtTime,
   solveGravityAssist,
   sampleGravityAssistHyperbola
-} from '../core/physics-maneuvers-satellites.js?v=7';
+} from '../core/physics-maneuvers-satellites.js?v=8';
 import {
   drawCleanLabel,
   getCleanLabelColors,
   labelCollisionGuard,
   measureCleanLabel
 } from '../../share/canvas-labels.js?v=13';
-import { getActiveParamSubview } from '../core/scenarios.js?v=7';
+import { getActiveParamSubview } from '../core/scenarios.js?v=8';
 import {
   drawBackdrop,
   drawVirialInset,
@@ -78,7 +78,7 @@ import {
   filterLabelsOutsideRects,
   resetCmOverlayRects,
   recordCmOverlayRect
-} from './diagram-2d.js?v=7';
+} from './diagram-2d.js?v=8';
 import {
   createEarthDayNightMaterial,
   createSaturnRingMesh,

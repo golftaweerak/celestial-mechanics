@@ -3,10 +3,10 @@
  * Pure DOM-free ES Module (zero forbidden curriculum tier labels, zero emojis).
  */
 
-import { solveConicFromLaunch } from './physics-conics-energy.js?v=7';
-import { solveTwoBodySystem } from './physics-twobody-elements.js?v=7';
-import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=7';
-import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=7';
+import { solveConicFromLaunch } from './physics-conics-energy.js?v=8';
+import { solveTwoBodySystem } from './physics-twobody-elements.js?v=8';
+import { solveLagrangePoints, solveRocheLimit } from './physics-lagrange-roche.js?v=8';
+import { solveSatelliteOrbit, solveGravityAssist } from './physics-maneuvers-satellites.js?v=8';
 
 export const DEFAULT_STATE = Object.freeze({
   activeMode: 'mode1',

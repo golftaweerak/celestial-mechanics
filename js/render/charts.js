@@ -8,10 +8,10 @@
  */
 
 import { prepChartCanvas, getChartPalette, drawChartFrame, drawSeriesCurve } from '../../share/physics-charts-core.js?v=13';
-import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=7';
-import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=7';
-import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=7';
-import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=7';
+import { solveConicFromLaunch, sampleEffectivePotentialCurve } from '../core/physics-conics-energy.js?v=8';
+import { sampleTwoBodyRadialVelocityCurve, solveTwoBodySystem } from '../core/physics-twobody-elements.js?v=8';
+import { sampleCollinearPotentialProfile, solveLagrangePoints, solveRocheLimit } from '../core/physics-lagrange-roche.js?v=8';
+import { solveSatelliteOrbit, MU_EARTH_KM3_S2, R_EARTH_EQ_KM } from '../core/physics-maneuvers-satellites.js?v=8';
 
 function getCmSeriesColors(isDark) {
   return isDark
